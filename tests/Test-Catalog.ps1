@@ -86,3 +86,13 @@ if(!(Test-ControlRestorePointRecord $record $point)){throw 'Valid restore point 
 $record.SequenceNumber=43
 if(Test-ControlRestorePointRecord $record $point){throw 'Mismatched restore point accepted'}
 Write-Host 'Restore point identity checks passed'
+
+$record.SequenceNumber=42
+$record.CreationTime='different'
+if(Test-ControlRestorePointRecord $record $point){throw 'Mismatched restore point timestamp accepted'}
+$record.CreationTime='test'
+$record.Description='Unrelated restore point'
+if(Test-ControlRestorePointRecord $record $point){throw 'Unrelated restore point accepted'}
+$main=Get-Content -LiteralPath (Join-Path $root 'windows-ai-control.ps1') -Raw
+if(!$main.Contains('-RequireRestorePoint -RollbackRecord')){throw 'Rollback protection missing'}
+Write-Host 'Rollback protection source and identity checks passed'

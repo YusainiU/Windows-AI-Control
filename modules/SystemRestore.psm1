@@ -17,6 +17,13 @@ function Test-ControlRestorePointRecord {
  param($Record,$Point)
  return ($null -ne $Point -and $Record.Computer -eq $env:COMPUTERNAME -and $Record.Description -cmatch '^Windows AI Control [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' -and $Record.Description -ceq $Point.Description -and $Record.SequenceNumber -eq $Point.SequenceNumber -and $Record.CreationTime -ceq [string]$Point.CreationTime)
 }
+function Get-VerifiedControlRestorePoint {
+ param([Parameter(Mandatory)][string]$RecordPath)
+ $record=Get-Content -LiteralPath $RecordPath -Raw -ErrorAction Stop | ConvertFrom-Json
+ $points=@(Get-ControlRestorePoints | Where-Object {$_.SequenceNumber -eq $record.SequenceNumber})
+ if($points.Count -ne 1 -or !(Test-ControlRestorePointRecord $record $points[0])){throw 'Original restore point missing or identity mismatch; rollback aborted'}
+ return $record
+}
 function Remove-ControlRestorePoint {
  param([Parameter(Mandatory)][string]$RecordPath)
  $record=Get-Content -LiteralPath $RecordPath -Raw -ErrorAction Stop | ConvertFrom-Json
@@ -38,4 +45,4 @@ namespace WindowsAIControl {
  if(@(Get-ControlRestorePoints | Where-Object {$_.SequenceNumber -eq $record.SequenceNumber}).Count){throw 'Deletion could not be verified'}
  Write-Host 'Restore point deleted; registry backup retained.'
 }
-Export-ModuleMember -Function Get-ControlRestorePoints,New-ControlRestorePoint,Test-ControlRestorePointRecord,Remove-ControlRestorePoint
+Export-ModuleMember -Function Get-ControlRestorePoints,New-ControlRestorePoint,Test-ControlRestorePointRecord,Get-VerifiedControlRestorePoint,Remove-ControlRestorePoint

@@ -1,0 +1,192 @@
+[
+  {
+    "Id": "RecallSnapshots",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+    "Name": "DisableAIDataAnalysis",
+    "Value": 1,
+    "Profile": "Maximum",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
+    "Review": false,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "Recall",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+    "Name": "AllowRecallEnablement",
+    "Value": 0,
+    "Profile": "Maximum",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
+    "Review": false,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "ClickToDo",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+    "Name": "DisableClickToDo",
+    "Value": 1,
+    "Profile": "Recommended",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
+    "Review": false,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "LegacyCopilot",
+    "Path": "HKCU:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+    "Name": "TurnOffWindowsCopilot",
+    "Value": 1,
+    "Profile": "Recommended",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
+    "Review": false,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "StartWebSuggestions",
+    "Path": "HKCU:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+    "Name": "DisableSearchBoxSuggestions",
+    "Value": 1,
+    "Profile": "Privacy",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search",
+    "Review": false,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "EdgeSidebar",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+    "Name": "HubsSidebarEnabled",
+    "Value": 0,
+    "Profile": "Maximum",
+    "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/hubssidebarenabled",
+    "Review": false,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "EdgeCompose",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+    "Name": "ComposeInlineEnabled",
+    "Value": 0,
+    "Profile": "Recommended",
+    "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/composeinlineenabled",
+    "Review": true,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "EdgeAIHistory",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+    "Name": "EdgeHistoryAISearchEnabled",
+    "Value": 0,
+    "Profile": "Recommended",
+    "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/edgehistoryaisearchenabled",
+    "Review": true,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "EdgeAIAPIs",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+    "Name": "BuiltInAIAPIsEnabled",
+    "Value": 0,
+    "Profile": "Recommended",
+    "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/builtinaiapisenabled",
+    "Review": true,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "AdvertisingId",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AdvertisingInfo",
+    "Name": "DisabledByGroupPolicy",
+    "Value": 1,
+    "Profile": "Privacy",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
+    "Review": false,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "TailoredExperiences",
+    "Path": "HKCU:\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent",
+    "Name": "DisableTailoredExperiencesWithDiagnosticData",
+    "Value": 1,
+    "Profile": "Privacy",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience",
+    "Review": false,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "Telemetry",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+    "Name": "AllowTelemetry",
+    "Value": 1,
+    "Profile": "Privacy",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system",
+    "Review": true,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "ConsumerFeatures",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\CloudContent",
+    "Name": "DisableWindowsConsumerFeatures",
+    "Value": 1,
+    "Profile": "Privacy",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience",
+    "Review": false,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "CloudSearch",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
+    "Name": "AllowCloudSearch",
+    "Value": 0,
+    "Profile": "Privacy",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search",
+    "Review": false,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "ActivityPublishing",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+    "Name": "PublishUserActivities",
+    "Value": 0,
+    "Profile": "Privacy",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
+    "Review": false,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "ActivityUpload",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+    "Name": "UploadUserActivities",
+    "Value": 0,
+    "Profile": "Privacy",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
+    "Review": false,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "PaintCreator",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Paint",
+    "Name": "DisableImageCreator",
+    "Value": 1,
+    "Profile": "Recommended",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
+    "Review": true,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "PaintCocreator",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Paint",
+    "Name": "DisableCocreator",
+    "Value": 1,
+    "Profile": "Recommended",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
+    "Review": true,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "NotepadAI",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Notepad",
+    "Name": "DisableAIFeatures",
+    "Value": 1,
+    "Profile": "Recommended",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
+    "Review": true,
+    "Compatibility": "Edition and build enforcement unverified; review source before use"
+  }
+]

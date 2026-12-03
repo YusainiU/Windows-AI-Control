@@ -1,0 +1,17 @@
+# Expanded development preview
+
+Run in elevated Windows PowerShell 5.1 (64-bit). No O&O dependency.
+
+```powershell
+.\tests\Test-Catalog.ps1
+.\windows-ai-control.ps1 -Action Audit
+.\windows-ai-control.ps1 -Action Apply -Profile Recommended -WhatIf
+.\windows-ai-control.ps1 -Action Apply -Profile Maximum -WhatIf
+.\windows-ai-control.ps1 -Action Apply -Profile Privacy -WhatIf
+.\windows-ai-control.ps1 -Action Apply -Profile Custom -Feature ClickToDo -WhatIf
+.\windows-ai-control.ps1 -Action Backup
+```
+
+Recommended excludes Recall changes and the Edge sidebar. Maximum includes those and requires explicit confirmation for Recall. Privacy includes recommended plus privacy controls. Review-only entries are never applied. Catalogue source links are research starting points, not proof of applicability. Home edition may ignore policies. Telemetry is review-only because setting a fixed level could weaken an existing restriction. Paint and Notepad candidate mappings require validation. Photos, Office, AI Settings, Explorer AI and scheduled task changes remain manual review. No automatic monitoring is implemented; use Verify with an earlier audit.json. Backup and Restore cover registry values only, not removed packages or Recall data. Reports in JSON retain computer/user identity for baseline checks; text and HTML omit those fields. No claim of full O&O parity. Test in a VM before real changes. Existing restrictions are not reset.
+
+The policy catalogue and profile selector are separate from the existing execution engine. Windows runtime tests are pending.

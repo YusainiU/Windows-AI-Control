@@ -97,7 +97,7 @@
     "Profile": "Privacy",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
     "Review": false,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Compatibility": "Pro/Enterprise/Education/IoT; Home unverified; policy alone does not establish advertising ID state"
   },
   {
     "Id": "TailoredExperiences",
@@ -237,7 +237,7 @@
     "Profile": "Privacy",
     "Review": false,
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
-    "Compatibility": "Pro/Enterprise/Education/IoT; Home unverified; voice activation may stop working"
+    "Compatibility": "Pro/Enterprise/Education/IoT; Home unverified; voice activation may stop working; applicable when voice activation is allowed"
   },
   {
     "Id": "ActivityFeed",
@@ -277,6 +277,6 @@
     "Profile": "Custom",
     "Review": false,
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
-    "Compatibility": "May affect apps using account information; Home enforcement unverified"
+    "Compatibility": "May affect apps using account information; Home enforcement unverified; per-app exceptions can override default"
   }
 ]

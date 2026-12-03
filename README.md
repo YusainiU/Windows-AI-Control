@@ -187,3 +187,9 @@ Use a disposable VM for real changes and removal tests. Do not disable Defender,
 See [Windows validation checklist](docs/validation.md). Automated checks also verify that README covers every declared action and installation utility.
 
 Mutation runs retain `before.json` as the original audit, separately from the final `audit.json`. Use matching elevation when comparing audits.
+
+## Runtime testing notes and FAQ
+
+Windows PowerShell may prompt for trust when scripts run from a WSL UNC path. Review the scripts and choose Run once, or use a reviewed local Windows checkout. Do not relax the global execution policy. Check reports show matching and differing eligible registry values, not verified policy enforcement. Removal previews enumerate actual removable Copilot packages and skip when none are found. Recall and Edge sidebar warnings appear only when those policies need changes.
+
+Non-destructive Windows 11 Home testing confirmed profile export/import preview, 28-record backup creation, restoration preview, audit verification execution, profile checks and menu display. Actual mutation, rollback, installation and monitoring remain to be tested.

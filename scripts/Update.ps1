@@ -16,7 +16,7 @@ $stage="$dest.stage-$([guid]::NewGuid())"
 $previous="$dest.previous-$([guid]::NewGuid())"
 try{
  New-Item -ItemType Directory -Path $stage|Out-Null
- foreach($item in @('windows-ai-control.ps1','modules','config','docs','tests','README.md','LICENSE','CHANGELOG.md','scripts')){
+ foreach($item in @('windows-ai-control.ps1','Windows-AI-Control-GUI.ps1','Launch-GUI.cmd','modules','config','docs','tests','README.md','LICENSE','CHANGELOG.md','scripts')){
  Assert-ControlTree (Join-Path $root $item)
  Copy-Item -LiteralPath (Join-Path $root $item) -Destination $stage -Recurse -ErrorAction Stop
  }

@@ -96,3 +96,10 @@ if(Test-ControlRestorePointRecord $record $point){throw 'Unrelated restore point
 $main=Get-Content -LiteralPath (Join-Path $root 'windows-ai-control.ps1') -Raw
 if(!$main.Contains('-RequireRestorePoint -RollbackRecord')){throw 'Rollback protection missing'}
 Write-Host 'Rollback protection source and identity checks passed'
+
+$gui=Get-Content -LiteralPath (Join-Path $root 'Windows-AI-Control-GUI.ps1') -Raw
+$match=[regex]::Match($gui,"(?s)\[xml\]\x24xaml=@'\r?\n(.*?)\r?\n'@")
+if(!$match.Success){throw 'GUI XAML missing'}
+[xml]$layout=$match.Groups[1].Value
+if($layout.DocumentElement.LocalName -ne 'Window'){throw 'Invalid GUI layout'}
+Write-Host 'Desktop interface XML checks passed'

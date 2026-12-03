@@ -222,3 +222,7 @@ Actual Apply/Disable, ImportProfile, Restore, RemoveApps and RemoveRecall operat
 - `-Action OpenSystemRestore`: open the native Windows recovery wizard; the user controls recovery and restart.
 
 System Restore does not guarantee recovery of removed apps or deleted Recall data. Native creation/deletion and recovery remain untested. Do not test deletion or recovery on a primary PC until validated. See https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/checkpoint-computer and https://learn.microsoft.com/en-us/windows/win32/sr/srremoverestorepoint.
+
+## Desktop interface preview
+
+From the installed native Windows folder, double-click Launch-GUI.cmd and approve elevation. The WPF interface uses Windows PowerShell 5.1 in STA mode. No permanent execution policy changes are made. The preview opens a separate engine console for operations and confirmations; close it to return to the window. Registry restore is preview-only in the GUI, deletion is disabled, and Recall-related Apply is blocked. The existing CLI remains available. The grid displays catalogue metadata, not live registry state. Use Check to inspect current values. GUI runtime testing is pending.

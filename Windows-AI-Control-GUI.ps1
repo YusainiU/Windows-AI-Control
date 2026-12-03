@@ -1,0 +1,129 @@
+#Requires -Version 5.1
+#Requires -RunAsAdministrator
+param()
+$ErrorActionPreference='Stop'
+if($PSVersionTable.PSEdition -ne 'Desktop' -or [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Launch using Windows PowerShell 5.1 with -STA.'}
+Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
+Import-Module (Join-Path $PSScriptRoot 'modules/PolicyCatalog.psm1') -Force
+$catalog=@(Get-ControlPolicy (Join-Path $PSScriptRoot 'config/ai-policies.json'))
+$engine=Join-Path $PSScriptRoot 'windows-ai-control.ps1'
+$exe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
+[xml]$xaml=@'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Windows AI Control | Beta" Width="1100" Height="760" MinWidth="780" MinHeight="600" Background="#F3F6FA" FontFamily="Segoe UI" WindowStartupLocation="CenterScreen">
+<DockPanel Margin="24">
+<StackPanel DockPanel.Dock="Top" Margin="0,0,0,16">
+<TextBlock Text="Windows AI Control" FontSize="30" FontWeight="SemiBold" Foreground="#142B45"/>
+<TextBlock Text="AI and privacy policies | Recovery-first desktop preview" Foreground="#475569" FontSize="15"/>
+<TextBlock Text="Registry matches do not establish feature enforcement. Seven policies are audit-only." TextWrapping="Wrap" Margin="0,8,0,0"/>
+</StackPanel>
+<TextBlock DockPanel.Dock="Bottom" Name="Status" Text="Ready. Administrative operations open a separate protected engine console." TextWrapping="Wrap" Margin="0,12,0,0"/>
+<TabControl>
+<TabItem Header="Policies">
+<DockPanel Margin="12">
+<WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+<TextBlock Text="Profile:" VerticalAlignment="Center" Margin="0,0,8,0"/>
+<ComboBox Name="Profile" Width="145" SelectedIndex="0" Margin="0,0,10,0"><ComboBoxItem Content="Recommended"/><ComboBoxItem Content="Maximum"/><ComboBoxItem Content="Privacy"/><ComboBoxItem Content="Custom"/></ComboBox>
+<Button Name="Audit" Content="Audit" Padding="14,7" Margin="3"/>
+<Button Name="Check" Content="Check profile" Padding="14,7" Margin="3"/>
+<Button Name="Preview" Content="Preview changes" Padding="14,7" Margin="3"/>
+<Button Name="Apply" Content="Apply changes" Padding="14,7" Margin="3"/>
+</WrapPanel>
+<TextBlock DockPanel.Dock="Bottom" Text="For Custom, select one or more eligible rows using Ctrl or Shift. Preview before applying. Recall changes are excluded from this desktop preview." TextWrapping="Wrap" Margin="0,10,0,0"/>
+<DataGrid Name="Policies" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserAddRows="False" HeadersVisibility="Column">
+<DataGrid.Columns>
+<DataGridTextColumn Header="Policy" Binding="{Binding Id}" Width="170"/>
+<DataGridTextColumn Header="Profile" Binding="{Binding Profile}" Width="110"/>
+<DataGridCheckBoxColumn Header="Audit only" Binding="{Binding Review}" Width="85"/>
+<DataGridTextColumn Header="Compatibility / limitations" Binding="{Binding Compatibility}" Width="*"/>
+</DataGrid.Columns>
+</DataGrid>
+</DockPanel>
+</TabItem>
+<TabItem Header="Recovery">
+<StackPanel Margin="20">
+<TextBlock Text="System Restore and registry recovery" FontSize="22" FontWeight="SemiBold"/>
+<TextBlock Text="New changes require a verified restore point. Windows may limit creation frequency. Keep your backups." TextWrapping="Wrap" Margin="0,10,0,12"/>
+<WrapPanel>
+<Button Name="ListPoints" Content="List restore points" Padding="14,9" Margin="4"/>
+<Button Name="CreatePoint" Content="Create restore point" Padding="14,9" Margin="4"/>
+<Button Name="Backup" Content="Back up registry" Padding="14,9" Margin="4"/>
+<Button Name="Restore" Content="Restore registry backup" Padding="14,9" Margin="4"/>
+<Button Name="DeletePoint" Content="Delete application restore point" Padding="14,9" Margin="4"/>
+<Button Name="Wizard" Content="Windows recovery wizard" Padding="14,9" Margin="4"/>
+</WrapPanel>
+<TextBlock Text="Restore point deletion and full Windows recovery are not yet runtime validated. Do not delete recovery points prematurely." TextWrapping="Wrap" Margin="0,16,0,0"/>
+</StackPanel>
+</TabItem>
+<TabItem Header="Reports and monitoring">
+<StackPanel Margin="20">
+<TextBlock Text="Reports and monitoring" FontSize="22" FontWeight="SemiBold"/>
+<WrapPanel Margin="0,12,0,0">
+<Button Name="Reports" Content="Open reports folder" Padding="14,9" Margin="4"/>
+<Button Name="EnableMonitor" Content="Enable Recommended monitoring" Padding="14,9" Margin="4"/>
+<Button Name="DisableMonitor" Content="Disable monitoring" Padding="14,9" Margin="4"/>
+</WrapPanel>
+<TextBlock Text="Monitoring is read-only and runs daily at 09:00 while signed in. Use a native Windows installation." TextWrapping="Wrap" Margin="0,12,0,0"/>
+</StackPanel>
+</TabItem>
+</TabControl>
+</DockPanel>
+</Window>
+'@
+$reader=New-Object System.Xml.XmlNodeReader $xaml
+$window=[Windows.Markup.XamlReader]::Load($reader)
+$window.FindName('Policies').ItemsSource=$catalog
+function Invoke-DesktopEngine {
+ param([string]$Action,[string]$ProfileName='Recommended',[string[]]$Ids=@(),[string]$File,[switch]$Preview)
+ # Encode a fixed command with quoted literal arguments; never interpolate executable user input.
+ $quote={param([string]$v) "'"+$v.Replace("'","''")+"'"}
+ $command='& '+(& $quote $engine)+' -Action '+(& $quote $Action)+' -Profile '+(& $quote $ProfileName)
+ if($Ids.Count){$command+=' -Feature @('+ (($Ids|ForEach-Object {& $quote $_}) -join ',')+')'}
+ if($File){$parameter=if($Action -eq 'DeleteRestorePoint'){' -RestorePointRecord '}else{' -Backup '};$command+=$parameter+(& $quote $File)}
+ if($Preview){$command+=' -WhatIf'}
+ $command+="; if(!"+'$?' +"){exit 1}"
+ $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+ $window.FindName('Status').Text="Running $Action. Complete any confirmation in the engine console."
+ $window.IsEnabled=$false
+ try {
+ $process=Start-Process -FilePath $exe -ArgumentList @('-NoProfile','-NoExit','-EncodedCommand',$encoded) -PassThru
+ $process.WaitForExit()
+ $window.FindName('Status').Text="Engine console closed (exit $($process.ExitCode)). Review console output and reports; exit code alone is not verification."
+ } finally {$window.IsEnabled=$true}
+}
+function Invoke-ProfileAction([string]$Action,[bool]$Preview){
+ $name=[string]$window.FindName('Profile').SelectedItem.Content
+ $ids=@()
+ if($name -eq 'Custom'){
+ $ids=@($window.FindName('Policies').SelectedItems|Where-Object {!$_.Review}|ForEach-Object {$_.Id})
+ if(!$ids.Count){throw 'Select eligible policy rows first.'}
+ }
+ if($Action -eq 'Apply'){
+ $selected=@(Select-ControlPolicy -Policies $catalog -Profile $name -Feature $ids)
+ if(@($selected|Where-Object Id -in @('Recall','RecallSnapshots')).Count){throw 'Recall-related changes are disabled in this desktop preview. Choose another profile or Custom.'}
+ if(!$Preview -and [Windows.MessageBox]::Show('Apply selected policies? A verified restore point is required.','Confirm changes','YesNo','Warning') -ne 'Yes'){return}
+ }
+ Invoke-DesktopEngine -Action $Action -ProfileName $name -Ids $ids -Preview:$Preview
+}
+function Select-RecoveryFile([string]$Name){
+ $dialog=New-Object Microsoft.Win32.OpenFileDialog
+ $dialog.Filter="JSON files (*.json)|*.json"
+ $dialog.FileName=$Name
+ if(Test-Path -LiteralPath $reports){$dialog.InitialDirectory=$reports}
+ if($dialog.ShowDialog() -eq $true){return $dialog.FileName}
+}
+function Invoke-UiSafe([scriptblock]$Work){try{& $Work}catch{[Windows.MessageBox]::Show($_.Exception.Message,'Windows AI Control','OK','Error')|Out-Null}}
+$window.FindName('Audit').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action Audit}})
+$window.FindName('Check').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Check $false}})
+$window.FindName('Preview').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Apply $true}})
+$window.FindName('Apply').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Apply $false}})
+$window.FindName('ListPoints').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action ListRestorePoints}})
+$window.FindName('CreatePoint').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action NewRestorePoint}})
+$window.FindName('Backup').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action Backup}})
+$window.FindName('Restore').Add_Click({Invoke-UiSafe {$file=Select-RecoveryFile 'backup.json';if($file){Invoke-DesktopEngine -Action Restore -File $file -Preview}}})
+$window.FindName('DeletePoint').IsEnabled=$false
+$window.FindName('Wizard').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action OpenSystemRestore}})
+$window.FindName('Reports').Add_Click({Invoke-UiSafe {if(!(Test-Path -LiteralPath $reports)){throw 'Run an audit first.'};Start-Process explorer.exe -ArgumentList ('"'+$reports+'"')}})
+$window.FindName('EnableMonitor').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action EnableMonitoring}})
+$window.FindName('DisableMonitor').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action DisableMonitoring}})
+$null=$window.ShowDialog()

@@ -10,7 +10,7 @@ if($PSCmdlet.ShouldProcess($dest,'Install reviewed local copy')){
  $stage="$dest.stage-$([guid]::NewGuid())"
  try{
  New-Item -ItemType Directory -Path $stage|Out-Null
- foreach($name in @('windows-ai-control.ps1','modules','config','docs','tests','README.md','LICENSE','CHANGELOG.md','scripts')){
+ foreach($name in @('windows-ai-control.ps1','Windows-AI-Control-GUI.ps1','Launch-GUI.cmd','modules','config','docs','tests','README.md','LICENSE','CHANGELOG.md','scripts')){
  Assert-ControlTree (Join-Path $root $name)
  Copy-Item -LiteralPath (Join-Path $root $name) -Destination $stage -Recurse -ErrorAction Stop
  }

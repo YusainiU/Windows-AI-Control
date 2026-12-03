@@ -76,8 +76,8 @@
     "Value": 0,
     "Profile": "Recommended",
     "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/edgehistoryaisearchenabled",
-    "Review": true,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Review": false,
+    "Compatibility": "Edge 138+; not applicable to profiles signed in with Microsoft account"
   },
   {
     "Id": "EdgeAIAPIs",
@@ -181,13 +181,13 @@
   },
   {
     "Id": "NotepadAI",
-    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Notepad",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\WindowsNotepad",
     "Name": "DisableAIFeatures",
     "Value": 1,
     "Profile": "Recommended",
-    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
-    "Review": true,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/manage-notepad?tabs=reg",
+    "Review": false,
+    "Compatibility": "Windows 11 22H2+; Notepad 11.2503.16.0+; commercial policy, Home unverified"
   },
   {
     "Id": "PaintGenerativeFill",
@@ -217,6 +217,26 @@
     "Profile": "Recommended",
     "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/edgecopilotenabled",
     "Review": true,
-    "Compatibility": "Policy listed; exact version and scope require review"
+    "Compatibility": "Mobile only; Windows not supported"
+  },
+  {
+    "Id": "VoiceActivation",
+    "Name": "LetAppsActivateWithVoice",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
+    "Value": 2,
+    "Profile": "Privacy",
+    "Review": false,
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
+    "Compatibility": "Pro/Enterprise/Education/IoT; Home unverified; voice activation may stop working"
+  },
+  {
+    "Id": "VoiceAboveLock",
+    "Name": "LetAppsActivateWithVoiceAboveLock",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
+    "Value": 2,
+    "Profile": "Privacy",
+    "Review": false,
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
+    "Compatibility": "Pro/Enterprise/Education/IoT; Home unverified; voice activation may stop working"
   }
 ]

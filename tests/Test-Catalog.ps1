@@ -15,3 +15,9 @@ Get-ChildItem $root -Recurse -File | Where-Object Extension -in @('.ps1','.psm1'
  if($errors.Count){throw ($errors|Out-String)}
 }
 Write-Host 'Catalogue and parser checks passed'
+
+$n=@($p|Where-Object Id -eq 'NotepadAI')
+if($n.Count -ne 1 -or $n[0].Path -ne 'HKLM:\SOFTWARE\Policies\WindowsNotepad' -or $n[0].Review){throw 'Notepad mapping incorrect'}
+$v=@(Select-ControlPolicy $p Privacy)
+if('VoiceActivation' -notin $v.Id -or ($v|Where-Object Id -eq 'VoiceActivation').Value -ne 2){throw 'Voice privacy mapping incorrect'}
+if('EdgeCopilot' -in @(Select-ControlPolicy $p Maximum).Id){throw 'Mobile-only policy selected'}

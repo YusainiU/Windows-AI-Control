@@ -211,3 +211,14 @@ Run ` .\\tests\\Run-Tests.ps1` from a reviewed local checkout for consolidated a
 ### Release candidate policy restrictions
 
 ConsumerFeatures, TailoredExperiences, CloudSearch and StartWebSuggestions are audit-only pending independent ADMX mapping verification. Privacy now selects 15 eligible settings rather than 19. Existing exported profiles skip manual-review entries with warnings. See [policy review](docs/policy-review.md). Existing registry settings are not changed by updating the catalogue.
+
+## Mandatory System Restore protection (beta)
+
+Actual Apply/Disable, ImportProfile, Restore, RemoveApps and RemoveRecall operations require a newly created and independently enumerated restore point before mutation. Failure aborts the operation. No automatic change to System Protection or Windows restore point frequency limits is made. Windows may limit creation to once per 24 hours; this can also block registry rollback through the tool. Use the native recovery wizard or trusted manual recovery if needed. Backup remains read-only unless -CreateRestorePoint is explicitly supplied. Use elevated Windows PowerShell 5.1; native System Restore commands may not be available in PowerShell 7.
+
+- `-Action ListRestorePoints`: enumerate available points; an empty list does not prove System Protection is disabled.
+- `-Action NewRestorePoint`: create a point and save restore-point.json in a new report directory.
+- `-Action DeleteRestorePoint -RestorePointRecord <path>`: match sequence, description, creation time and computer, then require DELETE confirmation. Records are local and not authenticated; only use trusted records. No automatic deletion.
+- `-Action OpenSystemRestore`: open the native Windows recovery wizard; the user controls recovery and restart.
+
+System Restore does not guarantee recovery of removed apps or deleted Recall data. Native creation/deletion and recovery remain untested. Do not test deletion or recovery on a primary PC until validated. See https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/checkpoint-computer and https://learn.microsoft.com/en-us/windows/win32/sr/srremoverestorepoint.

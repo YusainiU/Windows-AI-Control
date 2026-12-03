@@ -78,3 +78,11 @@ try {
  if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Recurse -Force}
 }
 Write-Host 'Installation tree safety checks passed'
+
+Import-Module (Join-Path $root 'modules/SystemRestore.psm1') -Force
+$point=[pscustomobject]@{SequenceNumber=42;Description='Windows AI Control 12345678-1234-1234-1234-123456789abc';CreationTime='test'}
+$record=[pscustomobject]@{Computer=$env:COMPUTERNAME;SequenceNumber=42;Description=$point.Description;CreationTime='test'}
+if(!(Test-ControlRestorePointRecord $record $point)){throw 'Valid restore point record rejected'}
+$record.SequenceNumber=43
+if(Test-ControlRestorePointRecord $record $point){throw 'Mismatched restore point accepted'}
+Write-Host 'Restore point identity checks passed'

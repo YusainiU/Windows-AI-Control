@@ -7,7 +7,7 @@
     "Profile": "Maximum",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
     "Review": false,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Compatibility": "Windows 11 24H2 build 26100.3915+; Pro/Enterprise/Education/IoT; Home unverified; existing snapshots may be deleted"
   },
   {
     "Id": "Recall",
@@ -27,7 +27,7 @@
     "Profile": "Recommended",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
     "Review": false,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Compatibility": "Microsoft CSP lists Insider Preview; Pro/Enterprise/Education/IoT; Home and stable build enforcement unverified"
   },
   {
     "Id": "LegacyCopilot",
@@ -85,9 +85,9 @@
     "Name": "BuiltInAIAPIsEnabled",
     "Value": 0,
     "Profile": "Recommended",
-    "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/builtinaiapisenabled",
+    "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/builtinaiapisenabled",
     "Review": false,
-    "Compatibility": "Edge 138 or later; verify edge://policy"
+    "Compatibility": "Edge 138+; does not apply to profiles signed in with a personal Microsoft account; verify edge://policy"
   },
   {
     "Id": "AdvertisingId",

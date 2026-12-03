@@ -60,3 +60,5 @@ foreach($bad in @($xml.OuterXml.Replace('-Action Check','-Action Apply'),$xml.Ou
  if(!$rejected){throw 'Unexpected monitoring definition accepted'}
 }
 Write-Host 'Monitoring ownership checks passed'
+
+foreach($id in @('ConsumerFeatures','TailoredExperiences','CloudSearch','StartWebSuggestions')){if(!($p|Where-Object Id -eq $id).Review){throw "Unverified policy eligible: $id"}}

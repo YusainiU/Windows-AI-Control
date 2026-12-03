@@ -207,3 +207,7 @@ If monitoring removal refuses ownership, inspect `Export-ScheduledTask` for the 
 ## Release validation status
 
 Run ` .\\tests\\Run-Tests.ps1` from a reviewed local checkout for consolidated automated checks. The Windows 11 Home installation, audit, monitoring, update and uninstall lifecycle passed on 3 December 2026. Actual registry mutation/restore and Copilot/Recall removal remain pending disposable-VM validation. See [validation checklist](docs/validation.md). This is not a full O&O ShutUp10++ replacement.
+
+### Release candidate policy restrictions
+
+ConsumerFeatures, TailoredExperiences, CloudSearch and StartWebSuggestions are audit-only pending independent ADMX mapping verification. Privacy now selects 15 eligible settings rather than 19. Existing exported profiles skip manual-review entries with warnings. See [policy review](docs/policy-review.md). Existing registry settings are not changed by updating the catalogue.

@@ -46,8 +46,8 @@
     "Value": 1,
     "Profile": "Privacy",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search",
-    "Review": false,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Review": true,
+    "Compatibility": "Edition and build enforcement unverified; review source before use; audit-only pending independent registry mapping verification"
   },
   {
     "Id": "EdgeSidebar",
@@ -106,8 +106,8 @@
     "Value": 1,
     "Profile": "Privacy",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience",
-    "Review": false,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Review": true,
+    "Compatibility": "Edition and build enforcement unverified; review source before use; audit-only pending independent registry mapping verification"
   },
   {
     "Id": "Telemetry",
@@ -126,8 +126,8 @@
     "Value": 1,
     "Profile": "Privacy",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience",
-    "Review": false,
-    "Compatibility": "Enterprise/Education/IoT; Pro unsupported; Home unverified"
+    "Review": true,
+    "Compatibility": "Enterprise/Education/IoT; Pro unsupported; Home unverified; audit-only pending independent registry mapping verification"
   },
   {
     "Id": "CloudSearch",
@@ -136,8 +136,8 @@
     "Value": 0,
     "Profile": "Privacy",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search",
-    "Review": false,
-    "Compatibility": "Pro/Enterprise/Education/IoT; Home unverified; restricts cloud search sources"
+    "Review": true,
+    "Compatibility": "Pro/Enterprise/Education/IoT; Home unverified; restricts cloud search sources; audit-only pending independent registry mapping verification"
   },
   {
     "Id": "ActivityPublishing",

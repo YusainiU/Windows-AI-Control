@@ -36,3 +36,11 @@ Sources:
 - https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience
 
 Cumulative review: 20 mappings documented, 3 partial (ConsumerFeatures, CloudSearch, TailoredExperiences), 5 outstanding (StartWebSuggestions, OnlineSpeech, Telemetry, SettingsAgent, EdgeCopilot). Earlier review findings are retained; runtime enforcement remains unverified.
+
+## Release-candidate evidence boundary
+
+OnlineSpeech: Microsoft Privacy CSP explicitly confirms the machine registry key, value name and restrictive value 0. ConsumerFeatures and TailoredExperiences: Experience CSP confirms key/name and restrictive intent, but CSP numeric values are not interchangeable with inverse-named ADMX registry values. CloudSearch: Search CSP confirms restrictive CSP value 0 and registry key, but does not show the registry value name in the mapping. These three remain partial. StartWebSuggestions remains unverified as a Start search restriction. Telemetry, SettingsAgent and EdgeCopilot remain manual review; no new mapping verification is claimed for them.
+
+Sources: https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy ; https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience ; https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search
+
+Cumulative documentary status: 21 confirmed, 3 partial, 4 outstanding. For the release candidate the three partial entries and StartWebSuggestions are audit-only pending ADMX verification. This changes Privacy profile eligibility from 19 to 15. Existing registry values are not changed by this catalogue update. Existing backups remain restorable with warnings. No stable release certification.

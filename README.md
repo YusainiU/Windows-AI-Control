@@ -185,3 +185,5 @@ Use a disposable VM for real changes and removal tests. Do not disable Defender,
 ## Consolidated validation
 
 See [Windows validation checklist](docs/validation.md). Automated checks also verify that README covers every declared action and installation utility.
+
+Mutation runs retain `before.json` as the original audit, separately from the final `audit.json`. Use matching elevation when comparing audits.

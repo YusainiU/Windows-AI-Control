@@ -1,7 +1,10 @@
 function Get-ControlPolicy {
  param([Parameter(Mandatory)][string]$Path)
- $items=@(Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json)
- if(!$items.Count -or @($items.Id|Sort-Object -Unique).Count -ne $items.Count){throw 'Empty or duplicate policy catalogue'}
+ $decoded=Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+ $items=@($decoded)
+ if(!$items.Count){throw 'Empty policy catalogue'}
+ $duplicates=@($items|Group-Object Id|Where-Object Count -gt 1)
+ if($duplicates.Count){throw ('Duplicate policy IDs: '+($duplicates.Name -join ', '))}
  foreach($p in $items){
  if(($p.Path -notin @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint','HKLM:\SOFTWARE\Policies\WindowsNotepad','HKLM:\SOFTWARE\Policies\Microsoft\InputPersonalization') -and $p.Path -notmatch '^HK(LM|CU):\\SOFTWARE\\Policies\\Microsoft\\(Windows\\|Edge$)') -or $p.Value -notin @(0,1,2) -or !$p.Name){throw "Invalid policy $($p.Id)"}
  }

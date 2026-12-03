@@ -28,7 +28,7 @@ function Get-Audit {
  try {$provisioned=@(Get-AppxProvisionedPackage -Online | Where-Object {$_.DisplayName -in $discoveryNames} | Select-Object DisplayName,PackageName)}catch{$errors+="Provisioning: $_"}
  try {$optional=@(Get-WindowsOptionalFeature -Online | Where-Object {$_.FeatureName -match 'Recall|Copilot|WindowsAI'} | Select-Object FeatureName,@{n='State';e={$_.State.ToString()}})}catch{$errors+="Optional features: $_"}
  }else{$errors+='Not elevated: provisioning and optional features not scanned; apps limited to current user.'}
- try {$tasks=@(Get-ScheduledTask | Where-Object {($_.TaskName+$_.TaskPath) -match 'Copilot|Recall|WindowsAI|AIHost|AIX'} | Select-Object TaskName,TaskPath,@{n='State';e={$_.State.ToString()}})}catch{$errors+="Tasks: $_"}
+ try {$tasks=@(Get-ScheduledTask | Where-Object {($_.TaskName+$_.TaskPath) -match 'Copilot|Recall|WindowsAI|AIHost|AIX|ClickToDo'} | Select-Object TaskName,TaskPath,@{n='State';e={$_.State.ToString()}})}catch{$errors+="Tasks: $_"}
  [pscustomobject]@{Timestamp=(Get-Date).ToString('o');Computer=$env:COMPUTERNAME;Build=$os.BuildNumber;Edition=$os.Caption;Elevated=$admin;UserSid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;Policies=@($policies|ForEach-Object {Read-Policy $_});Apps=$apps;Provisioned=$provisioned;Optional=$optional;Tasks=$tasks;Warnings=$errors;ManualReview=@('Paint, Photos, Notepad, Microsoft 365, browser extensions, third-party AI and semantic search require manual review; detection is not proof of AI use.')}
 }
 function Export-Audit($a,$dir){
@@ -47,6 +47,7 @@ function Assert-Admin {if(!$admin){throw 'Run PowerShell as administrator.'}}
 function Save-Baseline($selected){
  $dir=New-RunDirectory
  $a=Get-Audit; Export-Audit $a $dir
+ Save-Json $a (Join-Path $dir 'before.json')
  Save-Json ([pscustomobject]@{Computer=$env:COMPUTERNAME;UserSid=$a.UserSid;Policies=@($selected|ForEach-Object {Read-Policy $_});Recall=@($a.Optional|Where-Object FeatureName -eq 'Recall')}) (Join-Path $dir 'backup.json')
  if($CreateRestorePoint){try{Checkpoint-Computer -Description 'Windows AI Control' -RestorePointType MODIFY_SETTINGS}catch{Write-Warning "Restore point failed: $_"}}
  Write-Host "Backup: $dir\backup.json"; $dir

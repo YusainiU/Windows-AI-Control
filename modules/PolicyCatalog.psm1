@@ -3,7 +3,7 @@ function Get-ControlPolicy {
  $items=@(Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json)
  if(!$items.Count -or @($items.Id|Sort-Object -Unique).Count -ne $items.Count){throw 'Empty or duplicate policy catalogue'}
  foreach($p in $items){
- if($p.Path -notmatch '^HK(LM|CU):\\SOFTWARE\\Policies\\Microsoft\\(Windows\\|Edge$)' -or $p.Value -notin @(0,1) -or !$p.Name){throw "Invalid policy $($p.Id)"}
+ if(($p.Path -ne 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint' -and $p.Path -notmatch '^HK(LM|CU):\\SOFTWARE\\Policies\\Microsoft\\(Windows\\|Edge$)') -or $p.Value -notin @(0,1) -or !$p.Name){throw "Invalid policy $($p.Id)"}
  }
  $items
 }

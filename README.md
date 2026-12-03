@@ -88,3 +88,7 @@ Licensed under the [GNU General Public License v3](LICENSE).
 ## Disclaimer
 
 This independent project is not affiliated with Microsoft. Review all proposed changes before applying them. Use at your own risk.
+
+## Expanded development preview
+
+See [expanded preview](docs/expanded-preview.md) for profile commands, limitations and validation. `-Action Check -Profile Recommended` reports registry drift without changing policies.

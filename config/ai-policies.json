@@ -86,8 +86,8 @@
     "Value": 0,
     "Profile": "Recommended",
     "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/builtinaiapisenabled",
-    "Review": true,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Review": false,
+    "Compatibility": "Edge 138 or later; verify edge://policy"
   },
   {
     "Id": "AdvertisingId",
@@ -171,13 +171,13 @@
   },
   {
     "Id": "PaintCocreator",
-    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Paint",
+    "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
     "Name": "DisableCocreator",
     "Value": 1,
     "Profile": "Recommended",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
-    "Review": true,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Review": false,
+    "Compatibility": "Documented for Pro/Enterprise/Education/IoT; Home unverified; applicable serviced builds only"
   },
   {
     "Id": "NotepadAI",

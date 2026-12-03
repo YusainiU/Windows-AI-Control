@@ -15,3 +15,7 @@ Run in elevated Windows PowerShell 5.1 (64-bit). No O&O dependency.
 Recommended excludes Recall changes and the Edge sidebar. Maximum includes those and requires explicit confirmation for Recall. Privacy includes recommended plus privacy controls. Review-only entries are never applied. Catalogue source links are research starting points, not proof of applicability. Home edition may ignore policies. Telemetry is review-only because setting a fixed level could weaken an existing restriction. Paint and Notepad candidate mappings require validation. Photos, Office, AI Settings, Explorer AI and scheduled task changes remain manual review. No automatic monitoring is implemented; use Verify with an earlier audit.json. Backup and Restore cover registry values only, not removed packages or Recall data. Reports in JSON retain computer/user identity for baseline checks; text and HTML omit those fields. No claim of full O&O parity. Test in a VM before real changes. Existing restrictions are not reset.
 
 The policy catalogue and profile selector are separate from the existing execution engine. Windows runtime tests are pending.
+
+### Additional validation
+
+Paint Cocreator mapping corrected to the Microsoft-documented CurrentVersion policy path. Edge built-in website AI APIs policy documented for Edge 138+. Home enforcement is not established. `-Action Check -Profile Recommended` provides read-only profile drift reporting; no scheduled monitoring is installed. Other candidate mappings remain review-only.

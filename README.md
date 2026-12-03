@@ -157,7 +157,14 @@ Changes save a baseline first. Each run creates a GUID directory containing audi
 
 ## Monitoring, updating and uninstalling
 
-Monitoring runs daily at 09:00 while the current user is signed in, with limited privileges; it writes reports only. No automatic reapplication or notifications. Use a stable local installation, not WSL. Disable monitoring before replacing the installation. To update, review a fresh checkout, rename the old installation folder, then run Install.ps1 again. A dedicated update script is not yet available.
+Monitoring runs daily at 09:00 while the current user is signed in, with limited privileges; it writes reports only. No automatic reapplication or notifications. Use a stable local installation, not WSL. Disable monitoring before replacing the installation. To update, disable monitoring, review a fresh checkout outside the installed directory, then run Update.ps1 from that checkout. It stages the files, runs catalogue and parser checks, and retains the previous application directory. It does not change Windows policies or backups. Close other application sessions before updating. Re-enable monitoring manually if desired.
+
+```powershell
+.\scripts\Update.ps1 -WhatIf
+.\scripts\Update.ps1
+```
+
+If replacement fails, the updater attempts to restore the previous application directory. If necessary, manually rename the retained previous directory back to Windows-AI-Control-App after closing sessions and disabling monitoring.
 
 ```powershell
 .\windows-ai-control.ps1 -Action DisableMonitoring
@@ -174,3 +181,7 @@ Use a disposable VM for real changes and removal tests. Do not disable Defender,
 ## Licence and contributions
 
 [GPL v3](LICENSE). Independent project, not affiliated with Microsoft. Report issues with Windows build, edition, PowerShell version and redacted diagnostics.
+
+## Consolidated validation
+
+See [Windows validation checklist](docs/validation.md). Automated checks also verify that README covers every declared action and installation utility.

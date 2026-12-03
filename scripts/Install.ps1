@@ -10,5 +10,6 @@ if($PSCmdlet.ShouldProcess($dest,'Install reviewed local copy')){
  foreach($name in @('windows-ai-control.ps1','modules','config','docs','tests','README.md','LICENSE','scripts')){
  Copy-Item -LiteralPath (Join-Path $root $name) -Destination $dest -Recurse -ErrorAction Stop
  }
+ & (Join-Path $dest 'tests/Test-Catalog.ps1')
  Write-Host "Installed: $dest"
 }

@@ -92,3 +92,6 @@ This independent project is not affiliated with Microsoft. Review all proposed c
 ## Expanded development preview
 
 See [expanded preview](docs/expanded-preview.md) for profile commands, limitations and validation. `-Action Check -Profile Recommended` reports registry drift without changing policies.
+
+### Portable profiles and installation
+See [development preview](docs/expanded-preview.md) for ExportProfile, ImportProfile, Install.ps1 and Uninstall.ps1. These features require Windows testing before release.

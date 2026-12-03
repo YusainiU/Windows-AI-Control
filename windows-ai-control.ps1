@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess=$true)]
-param([ValidateSet('Menu','Audit','Disable','RemoveApps','RemoveRecall','Restore','Verify','Apply','Backup','Check','EnableMonitoring','DisableMonitoring','ListPolicies')][string]$Action='Menu', [string[]]$Feature, [ValidateSet('Recommended','Maximum','Privacy','Custom')][string]$Profile='Recommended', [string]$Backup, [string]$OutputDirectory="$env:LOCALAPPDATA\Windows-AI-Control", [switch]$CreateRestorePoint)
+param([ValidateSet('Menu','Audit','Disable','RemoveApps','RemoveRecall','Restore','Verify','Apply','Backup','Check','EnableMonitoring','DisableMonitoring','ListPolicies','ExportProfile','ImportProfile')][string]$Action='Menu', [string[]]$Feature, [ValidateSet('Recommended','Maximum','Privacy','Custom')][string]$Profile='Recommended', [string]$Backup, [string]$ProfileFile, [string]$OutputDirectory="$env:LOCALAPPDATA\Windows-AI-Control", [switch]$CreateRestorePoint)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'modules/PolicyCatalog.psm1') -Force
 $policies=@(Get-ControlPolicy -Path (Join-Path $PSScriptRoot 'config/ai-policies.json'))
@@ -51,6 +51,21 @@ function Save-Baseline($selected){
  Write-Host "Backup: $dir\backup.json"; $dir
 }
 function Invoke-Action([string]$mode){
+ if($mode -in @('ExportProfile','ImportProfile')){
+ if(!$ProfileFile){throw 'Specify -ProfileFile'}
+ if($mode -eq 'ExportProfile'){
+ $selected=@(Select-ControlPolicy -Policies $policies -Profile $Profile -Feature $Feature)
+ if(!$selected.Count){throw 'No eligible policies'}
+ if(Test-Path -LiteralPath $ProfileFile){throw 'Profile file already exists'}
+ if($PSCmdlet.ShouldProcess($ProfileFile,'Export policy IDs')){Save-Json ([pscustomobject]@{Schema=1;Features=@($selected.Id)}) $ProfileFile}
+ }else{
+ $import=Get-Content -LiteralPath $ProfileFile -Raw|ConvertFrom-Json
+ if($import.Schema -ne 1 -or !$import.Features -or @($import.Features|Where-Object {$_ -isnot [string] -or $_ -notin $policies.Id}).Count){throw 'Invalid profile'}
+ $Feature=@($import.Features); $Profile='Custom'
+ Invoke-Action Disable
+ }
+ return
+ }
  if($mode -eq 'ListPolicies'){ $policies|Select-Object Id,Profile,Review,Compatibility,Source|Format-List|Out-Host; return }
  if($mode -in @('EnableMonitoring','DisableMonitoring')){
  Import-Module (Join-Path $PSScriptRoot 'modules/Monitoring.psm1') -Force

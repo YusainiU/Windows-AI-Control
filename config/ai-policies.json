@@ -238,5 +238,45 @@
     "Review": false,
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
     "Compatibility": "Pro/Enterprise/Education/IoT; Home unverified; voice activation may stop working"
+  },
+  {
+    "Id": "ActivityFeed",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+    "Name": "EnableActivityFeed",
+    "Value": 0,
+    "Profile": "Privacy",
+    "Review": false,
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
+    "Compatibility": "Disables activity publishing and roaming; Home enforcement unverified"
+  },
+  {
+    "Id": "OnlineSpeech",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\InputPersonalization",
+    "Name": "AllowInputPersonalization",
+    "Value": 0,
+    "Profile": "Custom",
+    "Review": false,
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
+    "Compatibility": "Disables cloud speech recognition and dictation; Home enforcement unverified"
+  },
+  {
+    "Id": "CrossDeviceClipboard",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+    "Name": "AllowCrossDeviceClipboard",
+    "Value": 0,
+    "Profile": "Custom",
+    "Review": false,
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
+    "Compatibility": "Disables clipboard cloud sync; Home enforcement unverified"
+  },
+  {
+    "Id": "AccountInfo",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
+    "Name": "LetAppsAccessAccountInfo",
+    "Value": 2,
+    "Profile": "Custom",
+    "Review": false,
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
+    "Compatibility": "May affect apps using account information; Home enforcement unverified"
   }
 ]

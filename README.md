@@ -203,3 +203,7 @@ Restore validates and converts all saved registry values before any writes. Cust
 ### Monitoring ownership troubleshooting
 
 If monitoring removal refuses ownership, inspect `Export-ScheduledTask` for the current user's task. Ownership validation resolves account names to SIDs and checks the exported XML description, principal, executable and read-only arguments. Do not remove unrelated tasks or bypass the ownership check. Update and uninstall remain blocked until monitoring is removed.
+
+## Release validation status
+
+Run ` .\\tests\\Run-Tests.ps1` from a reviewed local checkout for consolidated automated checks. The Windows 11 Home installation, audit, monitoring, update and uninstall lifecycle passed on 3 December 2026. Actual registry mutation/restore and Copilot/Recall removal remain pending disposable-VM validation. See [validation checklist](docs/validation.md). This is not a full O&O ShutUp10++ replacement.

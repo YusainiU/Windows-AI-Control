@@ -4,7 +4,7 @@ An open-source PowerShell utility designed to audit, disable and remove supporte
 
 ## Development status
 
-Initial implementation prepared separately; source import and Windows runtime testing are pending. The commands below describe the intended initial interface and require the source to be imported first.
+Initial implementation available. Windows runtime testing is pending; this is a development version, not a stable release.
 
 ## Features
 
@@ -21,7 +21,7 @@ Initial implementation prepared separately; source import and Windows runtime te
 
 Windows 11 and Windows PowerShell 5.1. PowerShell 7 compatibility is pending validation. Administrator privileges are required for system-wide changes. Feature availability depends on Windows edition, build and hardware.
 
-## Installation (after source import)
+## Installation
 
 ```powershell
 git clone https://github.com/YusainiU/Windows-AI-Control.git
@@ -61,7 +61,7 @@ Audit first, review dry-run output and maintain a separate system backup. Disabl
 
 ## Testing
 
-Once source is imported, validate syntax and perform non-destructive tests first:
+Validate syntax and perform non-destructive tests first:
 
 ```powershell
 .\tests\Test-Parser.ps1
@@ -83,7 +83,7 @@ Issues and pull requests are welcome. Include Windows edition, build, PowerShell
 
 ## Licence
 
-GNU General Public License v3 is the intended project licence. The full licence file will accompany the source import.
+Licensed under the [GNU General Public License v3](LICENSE).
 
 ## Disclaimer
 

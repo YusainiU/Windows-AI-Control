@@ -233,3 +233,7 @@ Desktop update: live registry status, text filtering, hidden noninteractive engi
 - `-ConfirmRollbackReuse`: explicitly authorize reuse of the original verified recovery point for registry rollback. The GUI asks for confirmation before supplying this switch. No bypass of restore point verification is provided.
 
 The Recovery tab can open native System Protection settings. The About tab identifies the development preview and licence. GUI rollback excludes Recall and manual-review policies. Native GUI and rollback testing remain pending.
+
+## Graphical setup (development preview)
+
+Double-click Setup.cmd from a separate reviewed native Windows checkout. Install, Update and Uninstall use the existing lifecycle scripts. Close the installed GUI before maintenance. Create shortcuts explicitly after installation; matching shortcuts are removed by graphical uninstall. Existing unrelated shortcuts are not overwritten. The setup runs without elevation; Launch requests elevation separately. The setup window may be temporarily unresponsive during maintenance. The VERSION file identifies the planned beta, not a published release. A stock Windows icon is used pending custom branding. Native setup testing is pending. Do not run setup from the installed directory for update or uninstall.

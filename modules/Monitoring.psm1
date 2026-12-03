@@ -35,7 +35,10 @@ function Test-MonitorDefinition {
  $command=$actions[0].SelectSingleNode('t:Command',$ns)
  $arguments=$actions[0].SelectSingleNode('t:Arguments',$ns)
  if(!$command -or $command.InnerText -ne $ExpectedExe){throw 'Monitoring ownership: executable mismatch'}
- if(!$arguments -or $arguments.InnerText -notmatch '^-NoProfile -NonInteractive -File "[A-Za-z]:\\[^"]+\\windows-ai-control\.ps1" -Action Check -Profile (Recommended|Maximum|Privacy) -OutputDirectory "[A-Za-z]:\\[^"]+"
+ if(!$arguments -or $arguments.InnerText -notmatch '^-NoProfile -NonInteractive -File "[A-Za-z]:\\[^"]+\\windows-ai-control\.ps1" -Action Check -Profile (Recommended|Maximum|Privacy) -OutputDirectory "[A-Za-z]:\\[^"]+"$'){throw 'Monitoring ownership: unexpected command arguments'}
+ return $true
+}
+function Unregister-ControlMonitor {
  $name="WindowsAIControl-$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"
  $task=Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue
  if($task){
@@ -46,15 +49,3 @@ function Test-MonitorDefinition {
  }
 }
 Export-ModuleMember -Function Register-ControlMonitor,Unregister-ControlMonitor,Test-MonitorDefinition
-){throw 'Monitoring ownership: unexpected command arguments'}
- return $true
-}
-function Unregister-ControlMonitor {
- $name="WindowsAIControl-$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"
- $task=Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue
- if($task){
- if($task.Description -ne 'Read-only Windows AI policy report; no automatic changes' -or $task.Principal.UserId -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value -or @($task.Actions).Count -ne 1 -or $task.Actions.Argument -notmatch ' -Action Check -Profile '){throw 'Task ownership could not be established; review Task Scheduler manually'}
- Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false
- }
-}
-Export-ModuleMember -Function Register-ControlMonitor,Unregister-ControlMonitor

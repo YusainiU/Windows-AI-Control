@@ -1,19 +1,25 @@
 name: PowerShell checks
-on: [push, pull_request]
-permissions:
-  contents: read
+on:
+  push:
+  pull_request:
 jobs:
-  checks:
+  windows-powershell:
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shell: [powershell, pwsh]
     steps:
       - uses: actions/checkout@v4
-      - name: Catalogue and documentation checks
-        shell: ${{ matrix.shell }}
+      - name: Windows PowerShell catalogue
+        shell: powershell
         run: .\tests\Test-Catalog.ps1
-      - name: Entry script parser
-        shell: ${{ matrix.shell }}
+      - name: Windows PowerShell parser
+        shell: powershell
+        run: .\tests\Test-Parser.ps1
+  powershell-seven:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PowerShell 7 catalogue
+        shell: pwsh
+        run: .\tests\Test-Catalog.ps1
+      - name: PowerShell 7 parser
+        shell: pwsh
         run: .\tests\Test-Parser.ps1

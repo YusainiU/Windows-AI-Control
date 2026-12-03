@@ -1,7 +1,7 @@
 function Get-ControlPolicy {
  param([Parameter(Mandatory)][string]$Path)
  $decoded=Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
- $items=@($decoded)
+ $items=@($decoded | ForEach-Object { $_ })
  if(!$items.Count){throw 'Empty policy catalogue'}
  $duplicates=@($items|Group-Object Id|Where-Object Count -gt 1)
  if($duplicates.Count){throw ('Duplicate policy IDs: '+($duplicates.Name -join ', '))}

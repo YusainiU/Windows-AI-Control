@@ -2,6 +2,8 @@ $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 Import-Module (Join-Path $root 'modules/PolicyCatalog.psm1') -Force
 $p=@(Get-ControlPolicy (Join-Path $root 'config/ai-policies.json'))
+if($p.Count -lt 28){throw 'Catalogue unexpectedly truncated'}
+if(@($p|Where-Object { !$_.Id -or !$_.Path }).Count){throw 'Missing policy ID or path'}
 $r=@(Select-ControlPolicy $p Recommended)
 if(!$r.Count -or @($r|Where-Object {$_.Review -or $_.Profile -ne 'Recommended'}).Count){throw 'Recommended profile unsafe'}
 $m=@(Select-ControlPolicy $p Maximum)

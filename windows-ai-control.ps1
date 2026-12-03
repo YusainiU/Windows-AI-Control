@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess=$true)]
-param([ValidateSet('Menu','Audit','Disable','RemoveApps','RemoveRecall','Restore','Verify','Apply','Backup','Check')][string]$Action='Menu', [string[]]$Feature, [ValidateSet('Recommended','Maximum','Privacy','Custom')][string]$Profile='Recommended', [string]$Backup, [string]$OutputDirectory="$env:LOCALAPPDATA\Windows-AI-Control", [switch]$CreateRestorePoint)
+param([ValidateSet('Menu','Audit','Disable','RemoveApps','RemoveRecall','Restore','Verify','Apply','Backup','Check','EnableMonitoring','DisableMonitoring')][string]$Action='Menu', [string[]]$Feature, [ValidateSet('Recommended','Maximum','Privacy','Custom')][string]$Profile='Recommended', [string]$Backup, [string]$OutputDirectory="$env:LOCALAPPDATA\Windows-AI-Control", [switch]$CreateRestorePoint)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'modules/PolicyCatalog.psm1') -Force
 $policies=@(Get-ControlPolicy -Path (Join-Path $PSScriptRoot 'config/ai-policies.json'))
@@ -51,6 +51,13 @@ function Save-Baseline($selected){
  Write-Host "Backup: $dir\backup.json"; $dir
 }
 function Invoke-Action([string]$mode){
+ if($mode -in @('EnableMonitoring','DisableMonitoring')){
+ Import-Module (Join-Path $PSScriptRoot 'modules/Monitoring.psm1') -Force
+ if($PSCmdlet.ShouldProcess('Current user scheduled task',$mode)){
+ if($mode -eq 'EnableMonitoring'){Register-ControlMonitor -ScriptPath $PSCommandPath -Profile $Profile -OutputDirectory $OutputDirectory}else{Unregister-ControlMonitor}
+ }
+ return
+ }
  if($mode -eq 'Check'){
  $a=Get-Audit
  $selected=@(Select-ControlPolicy -Policies $policies -Profile $Profile -Feature $Feature)

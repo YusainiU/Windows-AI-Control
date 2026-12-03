@@ -65,9 +65,9 @@
     "Name": "ComposeInlineEnabled",
     "Value": 0,
     "Profile": "Recommended",
-    "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/composeinlineenabled",
-    "Review": true,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/composeinlineenabled",
+    "Review": false,
+    "Compatibility": "Edge 115+; commercial writing for eligible Entra accounts"
   },
   {
     "Id": "EdgeAIHistory",
@@ -161,13 +161,13 @@
   },
   {
     "Id": "PaintCreator",
-    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Paint",
+    "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
     "Name": "DisableImageCreator",
     "Value": 1,
     "Profile": "Recommended",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
-    "Review": true,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Review": false,
+    "Compatibility": "Documented for Pro/Enterprise/Education/IoT; Home unverified; applicable serviced builds only"
   },
   {
     "Id": "PaintCocreator",
@@ -188,5 +188,35 @@
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
     "Review": true,
     "Compatibility": "Edition and build enforcement unverified; review source before use"
+  },
+  {
+    "Id": "PaintGenerativeFill",
+    "Path": "HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+    "Name": "DisableGenerativeFill",
+    "Value": 1,
+    "Profile": "Recommended",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
+    "Review": false,
+    "Compatibility": "Documented for Pro/Enterprise/Education/IoT; Home unverified; applicable serviced builds only"
+  },
+  {
+    "Id": "SettingsAgent",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+    "Name": "DisableSettingsAgent",
+    "Value": 1,
+    "Profile": "Recommended",
+    "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
+    "Review": true,
+    "Compatibility": "Enterprise/Education/IoT Insider Preview only per Microsoft CSP; manual review"
+  },
+  {
+    "Id": "EdgeCopilot",
+    "Path": "HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge",
+    "Name": "EdgeCopilotEnabled",
+    "Value": 0,
+    "Profile": "Recommended",
+    "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/edgecopilotenabled",
+    "Review": true,
+    "Compatibility": "Policy listed; exact version and scope require review"
   }
 ]

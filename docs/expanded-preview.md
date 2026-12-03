@@ -19,3 +19,8 @@ The policy catalogue and profile selector are separate from the existing executi
 ### Additional validation
 
 Paint Cocreator mapping corrected to the Microsoft-documented CurrentVersion policy path. Edge built-in website AI APIs policy documented for Edge 138+. Home enforcement is not established. `-Action Check -Profile Recommended` provides read-only profile drift reporting; no scheduled monitoring is installed. Other candidate mappings remain review-only.
+
+## Monitoring preview
+Copy the complete reviewed repository to a stable local Windows directory (not WSL) before enabling monitoring. Run from the intended Windows user account. EnableMonitoring registers a daily 09:00 task running at limited privilege while that user is signed in; it only writes Check reports, does not reapply settings or send notifications. DisableMonitoring removes the task. Use -WhatIf first. Non-elevated reports have limited package/feature discovery. No execution-policy bypass is used. Review Task Scheduler history if reports are missing.
+
+Paint Image Creator and Generative Fill now use the documented Paint policy path. Settings agent and Edge Copilot remain review-only. ComposeInlineEnabled applies to eligible commercial accounts. Sources: https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai and https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/composeinlineenabled.

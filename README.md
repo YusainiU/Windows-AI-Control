@@ -1,97 +1,176 @@
 # Windows AI Control
 
-An open-source PowerShell utility designed to audit, disable and remove supported Windows 11 AI features while preserving system stability and user control.
+Open-source Windows 11 PowerShell utility for auditing and restricting AI and privacy features. Development preview, not a stable release or full O&O ShutUp10++ replacement.
 
-## Development status
+## Requirements and installation
 
-Initial implementation available. Windows runtime testing is pending; this is a development version, not a stable release.
-
-## Features
-
-- Windows edition and build detection.
-- Audit AI policies, installed and provisioned applications, optional features and scheduled tasks.
-- Restrict Recall, Click to Do, Copilot and Edge AI integration through supported policies.
-- Selective application removal and dry-run previews.
-- Configuration backups, optional system restore points and policy rollback.
-- HTML, JSON and text reports.
-- Post-update audit comparison.
-- Protect Windows Defender, Firewall, Update, local search, WSL, drivers and servicing infrastructure.
-
-## Requirements
-
-Windows 11 and Windows PowerShell 5.1. PowerShell 7 compatibility is pending validation. Administrator privileges are required for system-wide changes. Feature availability depends on Windows edition, build and hardware.
-
-## Installation
+Use 64-bit Windows PowerShell 5.1 on Windows 11. PowerShell 7 and Windows Home enforcement remain unverified. Run system changes as administrator using the intended user account (HKCU applies to that account). Review the checkout before execution. Do not globally relax execution policy.
 
 ```powershell
-git clone https://github.com/YusainiU/Windows-AI-Control.git
-cd Windows-AI-Control
+ git clone https://github.com/YusainiU/Windows-AI-Control.git
+ cd Windows-AI-Control
+ # For this development preview only:
+ git switch feature/comprehensive-ai-privacy-control
+ .\tests\Test-Parser.ps1
+ .\tests\Test-Catalog.ps1
+ .\windows-ai-control.ps1 -Action Audit
 ```
 
-Review the source before running it. Open PowerShell as Administrator for elevated operations.
+From WSL, launch `powershell.exe` to run Windows commands; Linux pwsh cannot manage Windows registry. For scheduled monitoring, install a reviewed local Windows copy.
 
-## Usage
+```powershell
+.\scripts\Install.ps1 -WhatIf
+.\scripts\Install.ps1
+Set-Location "$env:LOCALAPPDATA\Windows-AI-Control-App"
+```
+
+## Complete command reference
+
+| Action | Purpose |
+|---|---|
+| `Menu` | Interactive menu |
+| `Audit` | Read-only inventory; writes reports |
+| `ListPolicies` | List policy IDs and compatibility |
+| `Apply` | Preview profile changes |
+| `Disable` | Alias for Apply; select IDs |
+| `RemoveApps` | Preview standalone Copilot removal |
+| `RemoveRecall` | Preview Recall payload removal |
+| `Backup` | Save policy values; optional restore point |
+| `Restore` | Preview registry rollback |
+| `Verify` | Compare with earlier audit |
+| `Check` | Report target drift |
+| `EnableMonitoring` | Preview daily scheduled report |
+| `DisableMonitoring` | Preview task removal |
+| `ExportProfile` | Export policy IDs |
+| `ImportProfile` | Preview imported profile |
 
 ```powershell
 # Interactive menu
-.\windows-ai-control.ps1
+.\windows-ai-control.ps1 -Action Menu
 
-# Audit without changing Windows
+# Read-only inventory; writes reports
 .\windows-ai-control.ps1 -Action Audit
 
-# Preview changes
-.\windows-ai-control.ps1 -Action Disable -WhatIf
+# List policy IDs and compatibility
+.\windows-ai-control.ps1 -Action ListPolicies
+
+# Preview profile changes
+.\windows-ai-control.ps1 -Action Apply -Profile Recommended -WhatIf
+
+# Alias for Apply; select IDs
+.\windows-ai-control.ps1 -Action Disable -Feature NotepadAI -WhatIf
+
+# Preview standalone Copilot removal
 .\windows-ai-control.ps1 -Action RemoveApps -WhatIf
+
+# Preview Recall payload removal
+.\windows-ai-control.ps1 -Action RemoveRecall -WhatIf
+
+# Save policy values; optional restore point
+.\windows-ai-control.ps1 -Action Backup -CreateRestorePoint
+
+# Preview registry rollback
+.\windows-ai-control.ps1 -Action Restore -Backup 'C:\path\backup.json' -WhatIf
+
+# Compare with earlier audit
+.\windows-ai-control.ps1 -Action Verify -Backup 'C:\path\audit.json'
+
+# Report target drift
+.\windows-ai-control.ps1 -Action Check -Profile Privacy
+
+# Preview daily scheduled report
+.\windows-ai-control.ps1 -Action EnableMonitoring -Profile Recommended -WhatIf
+
+# Preview task removal
+.\windows-ai-control.ps1 -Action DisableMonitoring -WhatIf
+
+# Export policy IDs
+.\windows-ai-control.ps1 -Action ExportProfile -Profile Recommended -ProfileFile recommended.json
+
+# Preview imported profile
+.\windows-ai-control.ps1 -Action ImportProfile -ProfileFile recommended.json -WhatIf
 ```
 
-| Action | Purpose |
-| --- | --- |
-| Audit | Discover AI-related components |
-| Disable | Apply supported AI policies |
-| RemoveApps | Remove standalone Copilot applications |
-| RemoveRecall | Disable Recall optional feature |
-| Restore | Restore backed-up policies |
-| Verify | Compare with previous audit |
+Replace example paths with actual report paths. Remove `-WhatIf` only after reviewing the proposed operation. Recall and Copilot removal require typed confirmation. Audit, Check and Verify write reports, not policy changes.
 
-Additional options include `-CreateRestorePoint`, `-Feature` and `-WhatIf`. Reports and backups are intended to reside under `%LOCALAPPDATA%\Windows-AI-Control\`.
+## Parameters
 
-## Safety and limitations
+| Parameter | Meaning |
+|---|---|
+| `-Action` | Action above; defaults to Menu |
+| `-Profile` | Recommended (default), Maximum, Privacy, Custom |
+| `-Feature` | Comma-separated policy IDs; overrides named profile selection |
+| `-Backup` | backup.json for Restore; audit.json for Verify |
+| `-ProfileFile` | JSON file for export/import |
+| `-OutputDirectory` | Report root; defaults to `$env:LOCALAPPDATA\Windows-AI-Control` |
+| `-CreateRestorePoint` | Attempt Windows restore point during backup; failure warns and does not stop operation |
+| `-WhatIf` | Preview operations without applying changes |
+| `-Confirm` | PowerShell ShouldProcess confirmation |
 
-Audit first, review dry-run output and maintain a separate system backup. Disabling Recall can permanently delete snapshots. Registry rollback cannot restore deleted snapshots or automatically reinstall removed applications. Policy enforcement depends on Windows edition and build. Windows updates may reintroduce components. Embedded AI in Paint, Photos, Notepad, Microsoft 365 and third-party applications is not comprehensively covered. This utility does not promise to eliminate all machine learning from Windows.
+## Profiles
 
-## Testing
-
-Validate syntax and perform non-destructive tests first:
+Recommended: selected AI restrictions. Maximum: Recommended plus Recall and Edge sidebar restrictions. Privacy: Recommended plus privacy restrictions (not Maximum). Custom: explicit IDs. Review-only policies are skipped in all profiles. No profile automatically removes apps or optional feature payloads.
 
 ```powershell
-.\tests\Test-Parser.ps1
-.\windows-ai-control.ps1 -Action Audit
-.\windows-ai-control.ps1 -Action Disable -WhatIf
-.\windows-ai-control.ps1 -Action RemoveApps -WhatIf
+.\windows-ai-control.ps1 -Action Apply -Profile Maximum -WhatIf
+.\windows-ai-control.ps1 -Action Apply -Profile Privacy -WhatIf
+.\windows-ai-control.ps1 -Action Apply -Profile Custom -Feature NotepadAI,PaintCreator -WhatIf
+.\windows-ai-control.ps1 -Action ExportProfile -Profile Custom -Feature NotepadAI,PaintCreator -ProfileFile custom.json
 ```
 
-Use a disposable Windows virtual machine for destructive tests. Verify policy enforcement, rollback, application removal, reporting and post-update comparison before release. Windows runtime tests are pending.
+## Policy catalogue
 
-## References
+| ID | Registry value | Target | Profile | Status |
+|---|---|---:|---|---|
+| `RecallSnapshots` | [DisableAIDataAnalysis](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai) | 1 | Maximum | Eligible; enforcement unverified |
+| `Recall` | [AllowRecallEnablement](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai) | 0 | Maximum | Eligible; enforcement unverified |
+| `ClickToDo` | [DisableClickToDo](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai) | 1 | Recommended | Eligible; enforcement unverified |
+| `LegacyCopilot` | [TurnOffWindowsCopilot](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai) | 1 | Recommended | Eligible; enforcement unverified |
+| `StartWebSuggestions` | [DisableSearchBoxSuggestions](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search) | 1 | Privacy | Eligible; enforcement unverified |
+| `EdgeSidebar` | [HubsSidebarEnabled](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/hubssidebarenabled) | 0 | Maximum | Eligible; enforcement unverified |
+| `EdgeCompose` | [ComposeInlineEnabled](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/composeinlineenabled) | 0 | Recommended | Eligible; enforcement unverified |
+| `EdgeAIHistory` | [EdgeHistoryAISearchEnabled](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/edgehistoryaisearchenabled) | 0 | Recommended | Eligible; enforcement unverified |
+| `EdgeAIAPIs` | [BuiltInAIAPIsEnabled](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/builtinaiapisenabled) | 0 | Recommended | Eligible; enforcement unverified |
+| `AdvertisingId` | [DisabledByGroupPolicy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy) | 1 | Privacy | Eligible; enforcement unverified |
+| `TailoredExperiences` | [DisableTailoredExperiencesWithDiagnosticData](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience) | 1 | Privacy | Eligible; enforcement unverified |
+| `Telemetry` | [AllowTelemetry](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system) | 1 | Privacy | Review only |
+| `ConsumerFeatures` | [DisableWindowsConsumerFeatures](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience) | 1 | Privacy | Eligible; enforcement unverified |
+| `CloudSearch` | [AllowCloudSearch](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search) | 0 | Privacy | Eligible; enforcement unverified |
+| `ActivityPublishing` | [PublishUserActivities](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy) | 0 | Privacy | Eligible; enforcement unverified |
+| `ActivityUpload` | [UploadUserActivities](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy) | 0 | Privacy | Eligible; enforcement unverified |
+| `PaintCreator` | [DisableImageCreator](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai) | 1 | Recommended | Eligible; enforcement unverified |
+| `PaintCocreator` | [DisableCocreator](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai) | 1 | Recommended | Eligible; enforcement unverified |
+| `NotepadAI` | [DisableAIFeatures](https://learn.microsoft.com/en-us/windows/client-management/manage-notepad?tabs=reg) | 1 | Recommended | Eligible; enforcement unverified |
+| `PaintGenerativeFill` | [DisableGenerativeFill](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai) | 1 | Recommended | Eligible; enforcement unverified |
+| `SettingsAgent` | [DisableSettingsAgent](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai) | 1 | Recommended | Review only |
+| `EdgeCopilot` | [EdgeCopilotEnabled](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/edgecopilotenabled) | 0 | Recommended | Review only |
+| `VoiceActivation` | [LetAppsActivateWithVoice](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy) | 2 | Privacy | Eligible; enforcement unverified |
+| `VoiceAboveLock` | [LetAppsActivateWithVoiceAboveLock](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy) | 2 | Privacy | Eligible; enforcement unverified |
+| `ActivityFeed` | [EnableActivityFeed](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy) | 0 | Privacy | Eligible; enforcement unverified |
+| `OnlineSpeech` | [AllowInputPersonalization](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy) | 0 | Custom | Eligible; enforcement unverified |
+| `CrossDeviceClipboard` | [AllowCrossDeviceClipboard](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy) | 0 | Custom | Eligible; enforcement unverified |
+| `AccountInfo` | [LetAppsAccessAccountInfo](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy) | 2 | Custom | Eligible; enforcement unverified |
 
-- [Microsoft Windows AI policies](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai)
-- [Microsoft Recall management](https://learn.microsoft.com/en-us/windows/client-management/manage-recall)
+## Backup, recovery and reports
 
-## Contributing
+Changes save a baseline first. Each run creates a GUID directory containing audit.json, audit.txt and audit.html; mutation runs also save backup.json and may write changes.log. Restore only accepts known policy paths and matching computer/user. Verify requires matching elevation too. JSON includes computer and SID; redact before sharing. Registry rollback cannot restore deleted Recall snapshots or reinstall removed apps. Restore points are optional and not guaranteed. Reboot or restart affected apps when required.
 
-Issues and pull requests are welcome. Include Windows edition, build, PowerShell version, reproduction steps and redacted diagnostic output. Never include credentials or private data.
+## Monitoring, updating and uninstalling
 
-## Licence
+Monitoring runs daily at 09:00 while the current user is signed in, with limited privileges; it writes reports only. No automatic reapplication or notifications. Use a stable local installation, not WSL. Disable monitoring before replacing the installation. To update, review a fresh checkout, rename the old installation folder, then run Install.ps1 again. A dedicated update script is not yet available.
 
-Licensed under the [GNU General Public License v3](LICENSE).
+```powershell
+.\windows-ai-control.ps1 -Action DisableMonitoring
+.\scripts\Uninstall.ps1 -WhatIf
+.\scripts\Uninstall.ps1
+```
 
-## Disclaimer
+Uninstall removes the local application and current-user monitoring, not policies or backups. Restore separately if desired. Existing installations are not overwritten.
 
-This independent project is not affiliated with Microsoft. Review all proposed changes before applying them. Use at your own risk.
+## Safety and testing
 
-## Expanded development preview
+Use a disposable VM for real changes and removal tests. Do not disable Defender, Firewall, Update, WSL, local search or servicing infrastructure. Home may ignore administrative policies; configured registry values do not prove enforcement. Photos, Office, Explorer AI, Settings AI and third-party AI are not comprehensively controlled. Existing O&O settings are not reset. See [development notes](docs/expanded-preview.md). Automated checks and runtime validation are pending.
 
-See [expanded preview](docs/expanded-preview.md) for profile commands, limitations and validation. `-Action Check -Profile Recommended` reports registry drift without changing policies.
+## Licence and contributions
 
-### Portable profiles and installation
-See [development preview](docs/expanded-preview.md) for ExportProfile, ImportProfile, Install.ps1 and Uninstall.ps1. These features require Windows testing before release.
+[GPL v3](LICENSE). Independent project, not affiliated with Microsoft. Report issues with Windows build, edition, PowerShell version and redacted diagnostics.

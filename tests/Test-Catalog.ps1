@@ -35,4 +35,14 @@ foreach($action in ($match.Groups[1].Value -split ',')){
 foreach($script in @('Install','Update','Uninstall')){
  if(!$readme.Contains("$script.ps1")){throw "README missing $script.ps1"}
 }
-Write-Host 'Catalogue, parser and documentation checks passed'
+Import-Module (Join-Path $root 'modules/RegistryValues.psm1') -Force
+foreach($fixture in @(@{Exists=$true;Kind='DWord';Value=-1},@{Exists=$true;Kind='QWord';Value=[long]9223372036854775807},@{Exists=$true;Kind='String';Value=''},@{Exists=$true;Kind='Binary';Value=@(0,255)},@{Exists=$true;Kind='MultiString';Value=@('a','b')})){
+ $result=Convert-SavedRegistryValue $fixture
+ if(($result|ConvertTo-Json -Compress) -ne ($fixture.Value|ConvertTo-Json -Compress)){throw "Registry conversion failed: $($fixture.Kind)"}
+}
+foreach($bad in @(@{Exists=$true;Kind='DWord';Value='1'},@{Exists=$true;Kind='Binary';Value=@(256)},@{Exists=$true;Kind='Unknown';Value=1})){
+ $rejected=$false
+ try{$null=Convert-SavedRegistryValue $bad}catch{$rejected=$true}
+ if(!$rejected){throw 'Invalid registry value accepted'}
+}
+Write-Host 'Catalogue, parser, registry conversion and documentation checks passed'

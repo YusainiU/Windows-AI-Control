@@ -16,3 +16,7 @@ Run from a reviewed development checkout in 64-bit Windows PowerShell. Use a dis
 | Home and Pro | Verify actual app behavior, not merely registry values |
 
 Do not mark absent Copilot or Recall as successful removal. Record Windows build, edition, app versions, PowerShell version, results and redacted errors. No release until failures are resolved. Photos, Office and Explorer AI remain manual review; no claim of O&O parity.
+
+## Final runtime gate
+
+Use a disposable Windows 11 VM snapshot for actual policy changes and recovery. On the physical PC test only local installation, read-only monitoring, update and uninstall; preserve all reports. Confirm monitoring runs while signed in, and unregister it before update. Verify old installation directory remains after update. Do not remove Copilot or Recall on the physical PC for testing.

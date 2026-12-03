@@ -17,14 +17,14 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBlock Text="AI and privacy policies | Recovery-first desktop preview" Foreground="#475569" FontSize="15"/>
 <TextBlock Text="Registry matches do not establish feature enforcement. Seven policies are audit-only." TextWrapping="Wrap" Margin="0,8,0,0"/>
 </StackPanel>
-<TextBlock DockPanel.Dock="Bottom" Name="Status" Text="Ready. Administrative operations open a separate protected engine console." TextWrapping="Wrap" Margin="0,12,0,0"/>
-<TabControl>
+<TextBlock DockPanel.Dock="Bottom" Name="Status" Text="Ready. Select an operation to begin." TextWrapping="Wrap" Margin="0,12,0,0"/>
+<TabControl Name="Tabs">
 <TabItem Header="Policies">
 <DockPanel Margin="12">
 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
 <TextBlock Text="Profile:" VerticalAlignment="Center" Margin="0,0,8,0"/>
 <ComboBox Name="Profile" Width="145" SelectedIndex="0" Margin="0,0,10,0"><ComboBoxItem Content="Recommended"/><ComboBoxItem Content="Maximum"/><ComboBoxItem Content="Privacy"/><ComboBoxItem Content="Custom"/></ComboBox>
-<Button Name="Audit" Content="Audit" Padding="14,7" Margin="3"/>
+<TextBox Name="Search" Width="140" Margin="3" ToolTip="Filter policy names or profiles"/><Button Name="Refresh" Content="Refresh" Padding="10,7" Margin="3"/><Button Name="Audit" Content="Audit" Padding="14,7" Margin="3"/>
 <Button Name="Check" Content="Check profile" Padding="14,7" Margin="3"/>
 <Button Name="Preview" Content="Preview changes" Padding="14,7" Margin="3"/>
 <Button Name="Apply" Content="Apply changes" Padding="14,7" Margin="3"/>
@@ -33,7 +33,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <DataGrid Name="Policies" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserAddRows="False" HeadersVisibility="Column">
 <DataGrid.Columns>
 <DataGridTextColumn Header="Policy" Binding="{Binding Id}" Width="170"/>
-<DataGridTextColumn Header="Profile" Binding="{Binding Profile}" Width="110"/>
+<DataGridTextColumn Header="Registry status" Binding="{Binding Status}" Width="150"/><DataGridTextColumn Header="Profile" Binding="{Binding Profile}" Width="110"/>
 <DataGridCheckBoxColumn Header="Audit only" Binding="{Binding Review}" Width="85"/>
 <DataGridTextColumn Header="Compatibility / limitations" Binding="{Binding Compatibility}" Width="*"/>
 </DataGrid.Columns>
@@ -45,7 +45,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBlock Text="System Restore and registry recovery" FontSize="22" FontWeight="SemiBold"/>
 <TextBlock Text="New changes require a verified restore point. Windows may limit creation frequency. Keep your backups." TextWrapping="Wrap" Margin="0,10,0,12"/>
 <WrapPanel>
-<Button Name="ListPoints" Content="List restore points" Padding="14,9" Margin="4"/>
+<Button Name="Protection" Content="Check recovery availability" Padding="14,9" Margin="4"/><Button Name="ListPoints" Content="List restore points" Padding="14,9" Margin="4"/>
 <Button Name="CreatePoint" Content="Create restore point" Padding="14,9" Margin="4"/>
 <Button Name="Backup" Content="Back up registry" Padding="14,9" Margin="4"/>
 <Button Name="Restore" Content="Restore registry backup" Padding="14,9" Margin="4"/>
@@ -66,13 +66,52 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBlock Text="Monitoring is read-only and runs daily at 09:00 while signed in. Use a native Windows installation." TextWrapping="Wrap" Margin="0,12,0,0"/>
 </StackPanel>
 </TabItem>
-</TabControl>
+<TabItem Header="Operation results"><DockPanel Margin="12"><ProgressBar Name="Progress" DockPanel.Dock="Top" Height="8" IsIndeterminate="False" Margin="0,0,0,10"/><TextBox Name="Results" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" AcceptsReturn="True"/></DockPanel></TabItem></TabControl>
 </DockPanel>
 </Window>
 '@
 $reader=New-Object System.Xml.XmlNodeReader $xaml
 $window=[Windows.Markup.XamlReader]::Load($reader)
-$window.FindName('Policies').ItemsSource=$catalog
+function Refresh-PolicyGrid {
+ $filter=[string]$window.FindName('Search').Text
+ $rows=@(foreach($p in $catalog){
+ if($filter -and $p.Id.IndexOf($filter,[StringComparison]::OrdinalIgnoreCase) -lt 0 -and $p.Profile.IndexOf($filter,[StringComparison]::OrdinalIgnoreCase) -lt 0){continue}
+ $status='Not configured'
+ try{
+ $key=Get-Item -LiteralPath $p.Path -ErrorAction Stop
+ if($key.GetValueNames() -contains $p.Name){
+ $status=if($key.GetValueKind($p.Name).ToString() -eq 'DWord' -and $key.GetValue($p.Name) -eq $p.Value){'Matches target'}else{'Different value'}
+ }
+ }catch [System.Management.Automation.ItemNotFoundException]{}catch{$status='Read failed'}
+ [pscustomobject]@{Id=$p.Id;Profile=$p.Profile;Review=$p.Review;Compatibility=$p.Compatibility;Status=$status}
+ })
+ $window.FindName('Policies').ItemsSource=$rows
+}
+Refresh-PolicyGrid
+$window.FindName('Search').Add_TextChanged({Refresh-PolicyGrid})
+$window.FindName('Refresh').Add_Click({Refresh-PolicyGrid})
+$script:worker=$null
+$timer=New-Object Windows.Threading.DispatcherTimer
+$timer.Interval=[TimeSpan]::FromMilliseconds(300)
+$timer.Add_Tick({
+ if(!$script:worker -or !$script:worker.Process.HasExited){return}
+ $timer.Stop()
+ $w=$script:worker
+ try{
+ $output=Get-Content -LiteralPath $w.Out -Raw -ErrorAction SilentlyContinue
+ $errors=Get-Content -LiteralPath $w.Err -Raw -ErrorAction SilentlyContinue
+ $window.FindName('Results').Text=(@("Exit code: $($w.Process.ExitCode)",$output,$errors) -join [Environment]::NewLine)
+ $window.FindName('Status').Text="Operation finished (exit $($w.Process.ExitCode)). Review results; registry match is not enforcement."
+ Refresh-PolicyGrid
+ }finally{
+ Remove-Item -LiteralPath $w.Out,$w.Err -Force -ErrorAction SilentlyContinue
+ $script:worker=$null
+ $window.FindName('Progress').IsIndeterminate=$false
+ $window.FindName('Tabs').IsEnabled=$true
+ }
+})
+$window.Add_Closing({param($sender,$eventArgs) if($script:worker){$eventArgs.Cancel=$true}})
+
 function Invoke-DesktopEngine {
  param([string]$Action,[string]$ProfileName='Recommended',[string[]]$Ids=@(),[string]$File,[switch]$Preview)
  # Encode a fixed command with quoted literal arguments; never interpolate executable user input.
@@ -81,15 +120,20 @@ function Invoke-DesktopEngine {
  if($Ids.Count){$command+=' -Feature @('+ (($Ids|ForEach-Object {& $quote $_}) -join ',')+')'}
  if($File){$parameter=if($Action -eq 'DeleteRestorePoint'){' -RestorePointRecord '}else{' -Backup '};$command+=$parameter+(& $quote $File)}
  if($Preview){$command+=' -WhatIf'}
- $command+="; if(!"+'$?' +"){exit 1}"
+ $command='try { '+$command+'; exit 0 } catch { Write-Error $_; exit 1 }'
  $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
- $window.FindName('Status').Text="Running $Action. Complete any confirmation in the engine console."
- $window.IsEnabled=$false
+ $out=[IO.Path]::GetTempFileName()
+ $err=[IO.Path]::GetTempFileName()
  try {
- $process=Start-Process -FilePath $exe -ArgumentList @('-NoProfile','-NoExit','-EncodedCommand',$encoded) -PassThru
- $process.WaitForExit()
- $window.FindName('Status').Text="Engine console closed (exit $($process.ExitCode)). Review console output and reports; exit code alone is not verification."
- } finally {$window.IsEnabled=$true}
+ $process=Start-Process -FilePath $exe -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$encoded) -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+ $script:worker=@{Process=$process;Out=$out;Err=$err}
+ $window.FindName('Tabs').SelectedIndex=3
+ $window.FindName('Tabs').IsEnabled=$false
+ $window.FindName('Results').Text="Running $Action..."
+ $window.FindName('Progress').IsIndeterminate=$true
+ $window.FindName('Status').Text="Running $Action. Please wait."
+ $timer.Start()
+ }catch{Remove-Item -LiteralPath $out,$err -Force -ErrorAction SilentlyContinue;throw}
 }
 function Invoke-ProfileAction([string]$Action,[bool]$Preview){
  $name=[string]$window.FindName('Profile').SelectedItem.Content
@@ -117,6 +161,7 @@ $window.FindName('Audit').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action
 $window.FindName('Check').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Check $false}})
 $window.FindName('Preview').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Apply $true}})
 $window.FindName('Apply').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Apply $false}})
+$window.FindName('Protection').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action ProtectionStatus}})
 $window.FindName('ListPoints').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action ListRestorePoints}})
 $window.FindName('CreatePoint').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action NewRestorePoint}})
 $window.FindName('Backup').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action Backup}})

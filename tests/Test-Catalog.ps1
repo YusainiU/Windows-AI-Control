@@ -103,3 +103,5 @@ if(!$match.Success){throw 'GUI XAML missing'}
 [xml]$layout=$match.Groups[1].Value
 if($layout.DocumentElement.LocalName -ne 'Window'){throw 'Invalid GUI layout'}
 Write-Host 'Desktop interface XML checks passed'
+
+if(!$gui.Contains('-NonInteractive') -or !$gui.Contains('RedirectStandardOutput')){throw 'Integrated engine output missing'}

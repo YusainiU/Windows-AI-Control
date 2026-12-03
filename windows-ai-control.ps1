@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess=$true)]
-param([ValidateSet('Menu','Audit','Disable','RemoveApps','RemoveRecall','Restore','Verify','Apply','Backup','Check','EnableMonitoring','DisableMonitoring','ListPolicies','ExportProfile','ImportProfile','ListRestorePoints','NewRestorePoint','DeleteRestorePoint','OpenSystemRestore')][string]$Action='Menu', [string[]]$Feature, [ValidateSet('Recommended','Maximum','Privacy','Custom')][string]$Profile='Recommended', [string]$Backup, [string]$ProfileFile, [string]$OutputDirectory="$env:LOCALAPPDATA\Windows-AI-Control", [switch]$CreateRestorePoint, [string]$RestorePointRecord)
+param([ValidateSet('Menu','Audit','Disable','RemoveApps','RemoveRecall','Restore','Verify','Apply','Backup','Check','EnableMonitoring','DisableMonitoring','ListPolicies','ExportProfile','ImportProfile','ListRestorePoints','NewRestorePoint','DeleteRestorePoint','OpenSystemRestore','ProtectionStatus')][string]$Action='Menu', [string[]]$Feature, [ValidateSet('Recommended','Maximum','Privacy','Custom')][string]$Profile='Recommended', [string]$Backup, [string]$ProfileFile, [string]$OutputDirectory="$env:LOCALAPPDATA\Windows-AI-Control", [switch]$CreateRestorePoint, [string]$RestorePointRecord)
 $ErrorActionPreference='Stop'
 $entryScript=$PSCommandPath
 Import-Module (Join-Path $PSScriptRoot 'modules/PolicyCatalog.psm1') -Force
@@ -93,6 +93,7 @@ function Invoke-Action([string]$mode){
  return
  }
  switch($mode){
+ 'ProtectionStatus' {Assert-Admin; try{$points=@(Get-ControlRestorePoints); Write-Host "System Restore enumeration succeeded; $($points.Count) points found. This does not establish that protection is enabled or creation is available. Open System Protection to inspect drive settings."}catch{throw "System Restore enumeration failed: $_"}}
  'ListRestorePoints' {Assert-Admin; Get-ControlRestorePoints | Select-Object SequenceNumber,Description,CreationTime | Format-Table -AutoSize | Out-Host}
  'NewRestorePoint' {Assert-Admin; if($PSCmdlet.ShouldProcess('Windows System Restore','Create verified restore point')){$dir=New-RunDirectory; New-ControlRestorePoint -Directory $dir; Write-Host "Restore point record: $dir\restore-point.json"}}
  'DeleteRestorePoint' {Assert-Admin; if(!$RestorePointRecord){throw 'Specify -RestorePointRecord'}; if($PSCmdlet.ShouldProcess($RestorePointRecord,'Delete matching application restore point')){if((Read-Host 'Type DELETE to remove this recovery option') -ceq 'DELETE'){Remove-ControlRestorePoint -RecordPath $RestorePointRecord}}}

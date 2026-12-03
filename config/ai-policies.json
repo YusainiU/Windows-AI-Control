@@ -17,7 +17,7 @@
     "Profile": "Maximum",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
     "Review": false,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Compatibility": "Windows 11 24H2 build 26100.3915+; Pro/Enterprise/Education/IoT; Home unverified; disabling may remove payload and delete snapshots; restart required"
   },
   {
     "Id": "ClickToDo",
@@ -37,7 +37,7 @@
     "Profile": "Recommended",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai",
     "Review": false,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Compatibility": "Deprecated legacy user policy; does not control new Copilot experience; Home unverified"
   },
   {
     "Id": "StartWebSuggestions",
@@ -55,9 +55,9 @@
     "Name": "HubsSidebarEnabled",
     "Value": 0,
     "Profile": "Maximum",
-    "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/hubssidebarenabled",
+    "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/hubssidebarenabled",
     "Review": false,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Compatibility": "Edge 99+; personal Microsoft account profiles excluded; Edge 141+ toolbar Copilot icon controlled separately"
   },
   {
     "Id": "EdgeCompose",
@@ -67,7 +67,7 @@
     "Profile": "Recommended",
     "Source": "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/composeinlineenabled",
     "Review": false,
-    "Compatibility": "Edge 115+; commercial writing for eligible Entra accounts"
+    "Compatibility": "Edge 115+; eligible commercial Entra accounts only; personal Microsoft accounts excluded"
   },
   {
     "Id": "EdgeAIHistory",
@@ -127,7 +127,7 @@
     "Profile": "Privacy",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience",
     "Review": false,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Compatibility": "Enterprise/Education/IoT; Pro unsupported; Home unverified"
   },
   {
     "Id": "CloudSearch",
@@ -137,7 +137,7 @@
     "Profile": "Privacy",
     "Source": "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search",
     "Review": false,
-    "Compatibility": "Edition and build enforcement unverified; review source before use"
+    "Compatibility": "Pro/Enterprise/Education/IoT; Home unverified; restricts cloud search sources"
   },
   {
     "Id": "ActivityPublishing",

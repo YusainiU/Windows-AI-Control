@@ -6,6 +6,7 @@ $root=Split-Path $PSScriptRoot -Parent
 $dest=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control-App'
 if(!(Test-Path -LiteralPath $dest -PathType Container)){throw 'No existing installation; use Install.ps1'}
 if((Get-Item -LiteralPath $dest).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Refusing reparse point'}
+if(!(Test-Path -LiteralPath (Join-Path $dest '.windows-ai-control-install') -PathType Leaf) -or (Get-Content -LiteralPath (Join-Path $dest '.windows-ai-control-install') -Raw).Trim() -ne 'WindowsAIControl-v1'){throw 'Installation ownership marker missing or invalid; review directory manually'}
 if([IO.Path]::GetFullPath($root).TrimEnd('\') -eq [IO.Path]::GetFullPath($dest).TrimEnd('\')){throw 'Run Update.ps1 from a separate reviewed checkout'}
 $name="WindowsAIControl-$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"
 if(Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue){throw 'Disable monitoring before updating'}
@@ -18,6 +19,7 @@ try{
  Copy-Item -LiteralPath (Join-Path $root $item) -Destination $stage -Recurse -ErrorAction Stop
  }
  & (Join-Path $stage 'tests/Test-Catalog.ps1')
+ Set-Content -LiteralPath (Join-Path $stage '.windows-ai-control-install') -Value 'WindowsAIControl-v1'
  Move-Item -LiteralPath $dest -Destination $previous
  try{Move-Item -LiteralPath $stage -Destination $dest}catch{Move-Item -LiteralPath $previous -Destination $dest;throw}
  Write-Host "Updated: $dest"

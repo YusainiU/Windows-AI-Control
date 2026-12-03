@@ -6,10 +6,16 @@ $root=Split-Path $PSScriptRoot -Parent
 $dest=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control-App'
 if(Test-Path -LiteralPath $dest){throw 'Installation already exists. Disable monitoring and rename the existing folder before installing an update.'}
 if($PSCmdlet.ShouldProcess($dest,'Install reviewed local copy')){
- New-Item -ItemType Directory -Path $dest|Out-Null
+ $stage="$dest.stage-$([guid]::NewGuid())"
+ try{
+ New-Item -ItemType Directory -Path $stage|Out-Null
  foreach($name in @('windows-ai-control.ps1','modules','config','docs','tests','README.md','LICENSE','scripts')){
- Copy-Item -LiteralPath (Join-Path $root $name) -Destination $dest -Recurse -ErrorAction Stop
+ Copy-Item -LiteralPath (Join-Path $root $name) -Destination $stage -Recurse -ErrorAction Stop
  }
- & (Join-Path $dest 'tests/Test-Catalog.ps1')
+ & (Join-Path $stage 'tests/Test-Catalog.ps1')
+ Set-Content -LiteralPath (Join-Path $stage '.windows-ai-control-install') -Value 'WindowsAIControl-v1'
+ if(Test-Path -LiteralPath $dest){throw 'Destination appeared during installation'}
+ Move-Item -LiteralPath $stage -Destination $dest
+ }catch{if(Test-Path -LiteralPath $stage){Remove-Item -LiteralPath $stage -Recurse -Force};throw}
  Write-Host "Installed: $dest"
 }

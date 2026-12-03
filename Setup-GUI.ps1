@@ -5,7 +5,7 @@ Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 $root=$PSScriptRoot
 $dest=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control-App'
 $form=New-Object Windows.Forms.Form
-$form.Text='Windows AI Control Setup'
+$form.Text='Windows AI Control Setup | Protected preview'
 $form.Size=New-Object Drawing.Size(650,470)
 $form.StartPosition='CenterScreen'
 $panel=New-Object Windows.Forms.FlowLayoutPanel

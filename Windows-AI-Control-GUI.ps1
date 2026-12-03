@@ -13,7 +13,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Windows AI Control | Beta" Width="1100" Height="760" MinWidth="780" MinHeight="600" Background="#F3F6FA" FontFamily="Segoe UI" WindowStartupLocation="CenterScreen">
 <DockPanel Margin="24">
 <StackPanel DockPanel.Dock="Top" Margin="0,0,0,16">
-<TextBlock Text="Windows AI Control" FontSize="30" FontWeight="SemiBold" Foreground="#142B45"/>
+<StackPanel Orientation="Horizontal"><Viewbox Width="48" Height="48" Margin="0,0,12,0"><Canvas Width="64" Height="64"><Rectangle Width="64" Height="64" RadiusX="12" RadiusY="12" Fill="#173B63"/><Path Fill="#FFFFFF" Data="M32,8 L52,16 L50,36 Q46,48 32,56 Q18,48 14,36 L12,16 Z"/><Path Stroke="#173B63" StrokeThickness="5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M21,32 L29,40 L43,23"/></Canvas></Viewbox><StackPanel VerticalAlignment="Center"><TextBlock Text="Windows AI Control" FontSize="30" FontWeight="SemiBold" Foreground="#142B45"/><TextBlock Text="0.1.0-beta.1 | Protected desktop preview" Foreground="#475569"/></StackPanel></StackPanel>
 <TextBlock Text="AI and privacy policies | Recovery-first desktop preview" Foreground="#475569" FontSize="15"/>
 <TextBlock Text="Registry matches do not establish feature enforcement. Seven policies are audit-only." TextWrapping="Wrap" Margin="0,8,0,0"/>
 </StackPanel>

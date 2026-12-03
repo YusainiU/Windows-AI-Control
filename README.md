@@ -241,3 +241,7 @@ Double-click Setup.cmd from a separate reviewed native Windows checkout. Install
 ## Pre-testing safety gate
 
 The desktop preview disables Apply, actual registry rollback, restore point creation and deletion. Audit, Check, policy preview, registry backup and recovery enumeration remain available. Native Windows recovery and System Protection dialogs are user-controlled. The CLI remains a development tool; do not use its mutation actions on a primary PC pending validation. The 21 eligible catalogue entries are not independently verified mappings. See docs/policy-review.md and docs/desktop-validation.md.
+
+## First desktop smoke test
+
+Use a separate native Windows checkout (not a WSL UNC path). In the reviewed feature branch, double-click Setup.cmd, choose Install (or Update if already installed), Create shortcuts, then Launch. If execution policy blocks scripts, do not permanently weaken it; report the error. The desktop preview includes a custom vector shield header; shortcuts still use a stock Windows icon. Follow docs/desktop-validation.md. Do not execute CLI mutation actions.

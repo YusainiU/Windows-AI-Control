@@ -112,3 +112,5 @@ if((Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() -ne '0.1.0
 foreach($name in @('Setup.cmd','Setup-GUI.ps1','scripts/Shortcuts.ps1')){if(!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)){throw "Missing setup component $name"}}
 
 foreach($control in @('Apply','ExecuteRestore','CreatePoint','DeletePoint')){if(!$gui.Contains("FindName('$control').IsEnabled="+'$false')){throw "Missing desktop safety gate: $control"}}
+
+if(!$gui.Contains('Protected desktop preview') -or !$gui.Contains('StrokeStartLineCap')){throw 'Desktop branding missing'}

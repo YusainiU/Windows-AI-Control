@@ -55,6 +55,7 @@ function Add-SetupButton($label,$action){
  $buttons.Enabled=$false
  $status.Text="Running $action..."
  $form.Refresh()
+ if($action -in @('Update','Uninstall') -and [IO.Path]::GetFullPath($root).TrimEnd('\') -eq [IO.Path]::GetFullPath($dest).TrimEnd('\')){throw 'Use Setup.cmd from a separate reviewed checkout for maintenance.'}
  $scriptPath=Join-Path $root ("scripts/"+$action+".ps1")
  $status.Text=(& $scriptPath *>&1 | Out-String)
  if($action -eq 'Uninstall'){& (Join-Path $root 'scripts/Shortcuts.ps1') -Remove}

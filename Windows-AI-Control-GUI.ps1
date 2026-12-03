@@ -17,7 +17,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBlock Text="AI and privacy policies | Recovery-first desktop preview" Foreground="#475569" FontSize="15"/>
 <TextBlock Text="Registry matches do not establish feature enforcement. Seven policies are audit-only." TextWrapping="Wrap" Margin="0,8,0,0"/>
 </StackPanel>
-<TextBlock DockPanel.Dock="Bottom" Name="Status" Text="Ready. Select an operation to begin." TextWrapping="Wrap" Margin="0,12,0,0"/>
+<TextBlock DockPanel.Dock="Bottom" Name="Status" Text="Read-only beta preview. Policy changes and recovery mutations are disabled in this window." TextWrapping="Wrap" Margin="0,12,0,0"/>
 <TabControl Name="Tabs">
 <TabItem Header="Policies">
 <DockPanel Margin="12">
@@ -29,7 +29,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <Button Name="Preview" Content="Preview changes" Padding="14,7" Margin="3"/>
 <Button Name="Apply" Content="Apply changes" Padding="14,7" Margin="3"/>
 </WrapPanel>
-<TextBlock DockPanel.Dock="Bottom" Text="For Custom, select one or more eligible rows using Ctrl or Shift. Preview before applying. Recall changes are excluded from this desktop preview." TextWrapping="Wrap" Margin="0,10,0,0"/>
+<TextBlock DockPanel.Dock="Bottom" Text="For Custom, select one or more eligible rows using Ctrl or Shift. Preview before applying. Actual policy changes are disabled pending runtime validation." TextWrapping="Wrap" Margin="0,10,0,0"/>
 <DataGrid Name="Policies" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserAddRows="False" HeadersVisibility="Column">
 <DataGrid.Columns>
 <DataGridTextColumn Header="Policy" Binding="{Binding Id}" Width="170"/>
@@ -145,7 +145,7 @@ function Invoke-ProfileAction([string]$Action,[bool]$Preview){
  }
  if($Action -eq 'Apply'){
  $selected=@(Select-ControlPolicy -Policies $catalog -Profile $name -Feature $ids)
- if(@($selected|Where-Object Id -in @('Recall','RecallSnapshots')).Count){throw 'Recall-related changes are disabled in this desktop preview. Choose another profile or Custom.'}
+ if(!$Preview -and @($selected|Where-Object Id -in @('Recall','RecallSnapshots')).Count){throw 'Recall-related changes are disabled in this desktop preview. Choose another profile or Custom.'}
  if(!$Preview -and [Windows.MessageBox]::Show('Apply selected policies? A verified restore point is required.','Confirm changes','YesNo','Warning') -ne 'Yes'){return}
  }
  Invoke-DesktopEngine -Action $Action -ProfileName $name -Ids $ids -Preview:$Preview
@@ -177,6 +177,9 @@ $window.FindName('ExecuteRestore').Add_Click({Invoke-UiSafe {
 }})
 $window.FindName('SystemProtection').Add_Click({Invoke-UiSafe {Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\SystemPropertiesProtection.exe')}})
 $window.FindName('DeletePoint').IsEnabled=$false
+$window.FindName('Apply').IsEnabled=$false
+$window.FindName('ExecuteRestore').IsEnabled=$false
+$window.FindName('CreatePoint').IsEnabled=$false
 $window.FindName('Wizard').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action OpenSystemRestore}})
 $window.FindName('Reports').Add_Click({Invoke-UiSafe {if(!(Test-Path -LiteralPath $reports)){throw 'Run an audit first.'};Start-Process explorer.exe -ArgumentList ('"'+$reports+'"')}})
 $window.FindName('EnableMonitor').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action EnableMonitoring}})

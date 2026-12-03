@@ -237,3 +237,7 @@ The Recovery tab can open native System Protection settings. The About tab ident
 ## Graphical setup (development preview)
 
 Double-click Setup.cmd from a separate reviewed native Windows checkout. Install, Update and Uninstall use the existing lifecycle scripts. Close the installed GUI before maintenance. Create shortcuts explicitly after installation; matching shortcuts are removed by graphical uninstall. Existing unrelated shortcuts are not overwritten. The setup runs without elevation; Launch requests elevation separately. The setup window may be temporarily unresponsive during maintenance. The VERSION file identifies the planned beta, not a published release. A stock Windows icon is used pending custom branding. Native setup testing is pending. Do not run setup from the installed directory for update or uninstall.
+
+## Pre-testing safety gate
+
+The desktop preview disables Apply, actual registry rollback, restore point creation and deletion. Audit, Check, policy preview, registry backup and recovery enumeration remain available. Native Windows recovery and System Protection dialogs are user-controlled. The CLI remains a development tool; do not use its mutation actions on a primary PC pending validation. The 21 eligible catalogue entries are not independently verified mappings. See docs/policy-review.md and docs/desktop-validation.md.

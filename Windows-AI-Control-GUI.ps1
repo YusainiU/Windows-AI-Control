@@ -48,8 +48,8 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <Button Name="Protection" Content="Check recovery availability" Padding="14,9" Margin="4"/><Button Name="ListPoints" Content="List restore points" Padding="14,9" Margin="4"/>
 <Button Name="CreatePoint" Content="Create restore point" Padding="14,9" Margin="4"/>
 <Button Name="Backup" Content="Back up registry" Padding="14,9" Margin="4"/>
-<Button Name="Restore" Content="Restore registry backup" Padding="14,9" Margin="4"/>
-<Button Name="DeletePoint" Content="Delete application restore point" Padding="14,9" Margin="4"/>
+<Button Name="Restore" Content="Preview registry rollback" Padding="14,9" Margin="4"/>
+<Button Name="ExecuteRestore" Content="Restore selected backup" Padding="14,9" Margin="4"/><Button Name="SystemProtection" Content="Open System Protection" Padding="14,9" Margin="4"/><Button Name="DeletePoint" Content="Delete application restore point" Padding="14,9" Margin="4"/>
 <Button Name="Wizard" Content="Windows recovery wizard" Padding="14,9" Margin="4"/>
 </WrapPanel>
 <TextBlock Text="Restore point deletion and full Windows recovery are not yet runtime validated. Do not delete recovery points prematurely." TextWrapping="Wrap" Margin="0,16,0,0"/>
@@ -66,7 +66,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBlock Text="Monitoring is read-only and runs daily at 09:00 while signed in. Use a native Windows installation." TextWrapping="Wrap" Margin="0,12,0,0"/>
 </StackPanel>
 </TabItem>
-<TabItem Header="Operation results"><DockPanel Margin="12"><ProgressBar Name="Progress" DockPanel.Dock="Top" Height="8" IsIndeterminate="False" Margin="0,0,0,10"/><TextBox Name="Results" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" AcceptsReturn="True"/></DockPanel></TabItem></TabControl>
+<TabItem Header="Operation results"><DockPanel Margin="12"><ProgressBar Name="Progress" DockPanel.Dock="Top" Height="8" IsIndeterminate="False" Margin="0,0,0,10"/><TextBox Name="Results" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" AcceptsReturn="True"/></DockPanel></TabItem><TabItem Header="About"><StackPanel Margin="20"><TextBlock Text="Windows AI Control" FontSize="26" FontWeight="SemiBold"/><TextBlock Text="Development preview | GPL-3.0" Margin="0,8,0,0"/><TextBlock Text="Independent open-source Windows policy utility. Registry configuration is not proof of enforcement. Native recovery and destructive operations remain unvalidated." TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel></TabItem></TabControl>
 </DockPanel>
 </Window>
 '@
@@ -113,13 +113,14 @@ $timer.Add_Tick({
 $window.Add_Closing({param($sender,$eventArgs) if($script:worker){$eventArgs.Cancel=$true}})
 
 function Invoke-DesktopEngine {
- param([string]$Action,[string]$ProfileName='Recommended',[string[]]$Ids=@(),[string]$File,[switch]$Preview)
+ param([string]$Action,[string]$ProfileName='Recommended',[string[]]$Ids=@(),[string]$File,[switch]$Preview,[switch]$Reuse)
  # Encode a fixed command with quoted literal arguments; never interpolate executable user input.
  $quote={param([string]$v) "'"+$v.Replace("'","''")+"'"}
  $command='& '+(& $quote $engine)+' -Action '+(& $quote $Action)+' -Profile '+(& $quote $ProfileName)
  if($Ids.Count){$command+=' -Feature @('+ (($Ids|ForEach-Object {& $quote $_}) -join ',')+')'}
  if($File){$parameter=if($Action -eq 'DeleteRestorePoint'){' -RestorePointRecord '}else{' -Backup '};$command+=$parameter+(& $quote $File)}
  if($Preview){$command+=' -WhatIf'}
+ if($Reuse){$command+=' -ConfirmRollbackReuse'}
  $command='try { '+$command+'; exit 0 } catch { Write-Error $_; exit 1 }'
  $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
  $out=[IO.Path]::GetTempFileName()
@@ -166,6 +167,15 @@ $window.FindName('ListPoints').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -A
 $window.FindName('CreatePoint').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action NewRestorePoint}})
 $window.FindName('Backup').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action Backup}})
 $window.FindName('Restore').Add_Click({Invoke-UiSafe {$file=Select-RecoveryFile 'backup.json';if($file){Invoke-DesktopEngine -Action Restore -File $file -Preview}}})
+$window.FindName('ExecuteRestore').Add_Click({Invoke-UiSafe {
+ $file=Select-RecoveryFile 'backup.json'
+ if(!$file){return}
+ $backup=Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+ if(@($backup.Policies|Where-Object {$_.Id -in @('Recall','RecallSnapshots') -or $_.Id -notin @($catalog|Where-Object {!$_.Review}|ForEach-Object {$_.Id})}).Count){throw 'This backup includes Recall, unknown or manual-review policies. GUI restoration is restricted.'}
+ if([Windows.MessageBox]::Show('Restore the selected registry backup? If its original recovery point exists, reuse it instead of creating a fresh system snapshot. A new registry backup will still be saved.','Confirm rollback','YesNo','Warning') -ne 'Yes'){return}
+ Invoke-DesktopEngine -Action Restore -File $file -Reuse
+}})
+$window.FindName('SystemProtection').Add_Click({Invoke-UiSafe {Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\SystemPropertiesProtection.exe')}})
 $window.FindName('DeletePoint').IsEnabled=$false
 $window.FindName('Wizard').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action OpenSystemRestore}})
 $window.FindName('Reports').Add_Click({Invoke-UiSafe {if(!(Test-Path -LiteralPath $reports)){throw 'Run an audit first.'};Start-Process explorer.exe -ArgumentList ('"'+$reports+'"')}})

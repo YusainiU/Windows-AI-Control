@@ -1,3 +1,4 @@
 @echo off
 setlocal
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -Command "Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -ArgumentList ('-NoProfile -STA -File ' + [char]34 + (Join-Path '%~dp0' 'Windows-AI-Control-GUI.ps1') + [char]34)"
+set "WAC_GUI=%~dp0Windows-AI-Control-GUI.ps1"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -STA -Command "Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -ArgumentList ('-NoProfile -STA -File ' + [char]34 + $env:WAC_GUI + [char]34)"

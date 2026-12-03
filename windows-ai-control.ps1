@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess=$true)]
-param([ValidateSet('Menu','Audit','Disable','RemoveApps','RemoveRecall','Restore','Verify','Apply','Backup','Check','EnableMonitoring','DisableMonitoring','ListPolicies','ExportProfile','ImportProfile','ListRestorePoints','NewRestorePoint','DeleteRestorePoint','OpenSystemRestore','ProtectionStatus')][string]$Action='Menu', [string[]]$Feature, [ValidateSet('Recommended','Maximum','Privacy','Custom')][string]$Profile='Recommended', [string]$Backup, [string]$ProfileFile, [string]$OutputDirectory="$env:LOCALAPPDATA\Windows-AI-Control", [switch]$CreateRestorePoint, [string]$RestorePointRecord)
+param([ValidateSet('Menu','Audit','Disable','RemoveApps','RemoveRecall','Restore','Verify','Apply','Backup','Check','EnableMonitoring','DisableMonitoring','ListPolicies','ExportProfile','ImportProfile','ListRestorePoints','NewRestorePoint','DeleteRestorePoint','OpenSystemRestore','ProtectionStatus')][string]$Action='Menu', [string[]]$Feature, [ValidateSet('Recommended','Maximum','Privacy','Custom')][string]$Profile='Recommended', [string]$Backup, [string]$ProfileFile, [string]$OutputDirectory="$env:LOCALAPPDATA\Windows-AI-Control", [switch]$CreateRestorePoint, [string]$RestorePointRecord, [switch]$ConfirmRollbackReuse)
 $ErrorActionPreference='Stop'
 $entryScript=$PSCommandPath
 Import-Module (Join-Path $PSScriptRoot 'modules/PolicyCatalog.psm1') -Force
@@ -53,7 +53,7 @@ function Save-Baseline($selected,[switch]$RequireRestorePoint,[string]$RollbackR
  Save-Json ([pscustomobject]@{Computer=$env:COMPUTERNAME;UserSid=$a.UserSid;Policies=@($selected|ForEach-Object {Read-Policy $_});Recall=@($a.Optional|Where-Object FeatureName -eq 'Recall')}) (Join-Path $dir 'backup.json')
  if($RollbackRecord){
  $record=Get-VerifiedControlRestorePoint -RecordPath $RollbackRecord
- if((Read-Host "Reuse original recovery point $($record.SequenceNumber) for registry rollback? Type REUSE") -cne 'REUSE'){throw 'Rollback cancelled'}
+ if(!$ConfirmRollbackReuse -and (Read-Host "Reuse original recovery point $($record.SequenceNumber) for registry rollback? Type REUSE") -cne 'REUSE'){throw 'Rollback cancelled'}
  Save-Json $record (Join-Path $dir 'reused-restore-point.json')
  }elseif($RequireRestorePoint -or $CreateRestorePoint){New-ControlRestorePoint -Directory $dir}
  Write-Host "Backup: $dir\backup.json"; $dir

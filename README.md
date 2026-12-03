@@ -225,6 +225,11 @@ System Restore does not guarantee recovery of removed apps or deleted Recall dat
 
 ## Desktop interface preview
 
-From the installed native Windows folder, double-click Launch-GUI.cmd and approve elevation. The WPF interface uses Windows PowerShell 5.1 in STA mode. No permanent execution policy changes are made. The preview runs a hidden noninteractive engine process and displays results in the window. Registry restore is preview-only in the GUI, deletion is disabled, and Recall-related Apply is blocked. The existing CLI remains available. The grid displays live registry match status; use Check for a full report. GUI runtime testing is pending.
+From the installed native Windows folder, double-click Launch-GUI.cmd and approve elevation. The WPF interface uses Windows PowerShell 5.1 in STA mode. No permanent execution policy changes are made. The preview runs a hidden noninteractive engine process and displays results in the window. Registry restore supports preview and confirmed execution for eligible non-Recall backups, deletion is disabled, and Recall-related Apply is blocked. The existing CLI remains available. The grid displays live registry match status; use Check for a full report. GUI runtime testing is pending.
 
-Desktop update: live registry status, text filtering, hidden noninteractive engine process, integrated results and progress, and recovery enumeration diagnostics. Diagnostics do not prove System Protection is enabled. Restore remains preview-only and deletion disabled. Close is blocked during engine execution. Native GUI smoke testing remains required.
+Desktop update: live registry status, text filtering, hidden noninteractive engine process, integrated results and progress, and recovery enumeration diagnostics. Diagnostics do not prove System Protection is enabled. Registry rollback supports explicit graphical confirmation; deletion remains disabled. Close is blocked during engine execution. Native GUI smoke testing remains required.
+
+- `-Action ProtectionStatus`: enumerate recovery points without asserting that System Protection is enabled.
+- `-ConfirmRollbackReuse`: explicitly authorize reuse of the original verified recovery point for registry rollback. The GUI asks for confirmation before supplying this switch. No bypass of restore point verification is provided.
+
+The Recovery tab can open native System Protection settings. The About tab identifies the development preview and licence. GUI rollback excludes Recall and manual-review policies. Native GUI and rollback testing remain pending.

@@ -46,3 +46,17 @@ foreach($bad in @(@{Exists=$true;Kind='DWord';Value='1'},@{Exists=$true;Kind='Bi
  if(!$rejected){throw 'Invalid registry value accepted'}
 }
 Write-Host 'Catalogue, parser, registry conversion and documentation checks passed'
+
+Import-Module (Join-Path $root 'modules/Monitoring.psm1') -Force
+$sid='S-1-5-18'
+$exe='C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+$xml=[xml]@'
+<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Description>Read-only Windows AI policy report; no automatic changes</Description></RegistrationInfo><Principals><Principal><UserId>S-1-5-18</UserId></Principal></Principals><Actions><Exec><Command>C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe</Command><Arguments>-NoProfile -NonInteractive -File "C:\App\windows-ai-control.ps1" -Action Check -Profile Recommended -OutputDirectory "C:\Reports"</Arguments></Exec></Actions></Task>
+'@
+if(!(Test-MonitorDefinition $xml $sid $exe)){throw 'Valid monitoring definition rejected'}
+foreach($bad in @($xml.OuterXml.Replace('-Action Check','-Action Apply'),$xml.OuterXml.Replace('S-1-5-18','S-1-5-19'),$xml.OuterXml.Replace('powershell.exe','cmd.exe'))){
+ $rejected=$false
+ try{$null=Test-MonitorDefinition ([xml]$bad) $sid $exe}catch{$rejected=$true}
+ if(!$rejected){throw 'Unexpected monitoring definition accepted'}
+}
+Write-Host 'Monitoring ownership checks passed'

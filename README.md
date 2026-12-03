@@ -199,3 +199,7 @@ Non-destructive Windows 11 Home testing confirmed profile export/import preview,
 New installations are staged and validated before publication. Update and uninstall require the `.windows-ai-control-install` ownership marker created by the installer. Older preview installations without this marker require manual review and migration: disable monitoring, retain the old folder under a different name, then install from a reviewed checkout. Do not manually add a marker to an unknown directory. Monitoring registration refuses existing task names rather than replacing tasks. Unregistration checks task description, principal and action shape; ambiguous tasks require manual review. Restore previews list saved values and reject empty or duplicate backup records. These checks do not authenticate a backup file; use only your own trusted backups.
 
 Restore validates and converts all saved registry values before any writes. Custom menu selection displays eligible IDs and targets; application previews show compatibility notes. Registry conversion regression tests are included in Test-Catalog.ps1. These are conversion tests, not actual registry rollback tests.
+
+### Monitoring ownership troubleshooting
+
+If monitoring removal refuses ownership, inspect `Export-ScheduledTask` for the current user's task. Ownership validation resolves account names to SIDs and checks the exported XML description, principal, executable and read-only arguments. Do not remove unrelated tasks or bypass the ownership check. Update and uninstall remain blocked until monitoring is removed.

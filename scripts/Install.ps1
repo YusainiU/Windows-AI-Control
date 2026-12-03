@@ -2,6 +2,7 @@
 [CmdletBinding(SupportsShouldProcess=$true)]
 param()
 $ErrorActionPreference='Stop'
+Import-Module (Join-Path $PSScriptRoot '../modules/InstallSafety.psm1') -Force
 $root=Split-Path $PSScriptRoot -Parent
 $dest=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control-App'
 if(Test-Path -LiteralPath $dest){throw 'Installation already exists. Disable monitoring and rename the existing folder before installing an update.'}
@@ -9,7 +10,8 @@ if($PSCmdlet.ShouldProcess($dest,'Install reviewed local copy')){
  $stage="$dest.stage-$([guid]::NewGuid())"
  try{
  New-Item -ItemType Directory -Path $stage|Out-Null
- foreach($name in @('windows-ai-control.ps1','modules','config','docs','tests','README.md','LICENSE','scripts')){
+ foreach($name in @('windows-ai-control.ps1','modules','config','docs','tests','README.md','LICENSE','CHANGELOG.md','scripts')){
+ Assert-ControlTree (Join-Path $root $name)
  Copy-Item -LiteralPath (Join-Path $root $name) -Destination $stage -Recurse -ErrorAction Stop
  }
  & (Join-Path $stage 'tests/Test-Catalog.ps1')

@@ -2,6 +2,7 @@
 [CmdletBinding(SupportsShouldProcess=$true)]
 param()
 $ErrorActionPreference='Stop'
+Import-Module (Join-Path $PSScriptRoot '../modules/InstallSafety.psm1') -Force
 $root=Split-Path $PSScriptRoot -Parent
 $dest=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control-App'
 if(!(Test-Path -LiteralPath $dest -PathType Container)){throw 'No existing installation; use Install.ps1'}
@@ -15,13 +16,15 @@ $stage="$dest.stage-$([guid]::NewGuid())"
 $previous="$dest.previous-$([guid]::NewGuid())"
 try{
  New-Item -ItemType Directory -Path $stage|Out-Null
- foreach($item in @('windows-ai-control.ps1','modules','config','docs','tests','README.md','LICENSE','scripts')){
+ foreach($item in @('windows-ai-control.ps1','modules','config','docs','tests','README.md','LICENSE','CHANGELOG.md','scripts')){
+ Assert-ControlTree (Join-Path $root $item)
  Copy-Item -LiteralPath (Join-Path $root $item) -Destination $stage -Recurse -ErrorAction Stop
  }
  & (Join-Path $stage 'tests/Test-Catalog.ps1')
  Set-Content -LiteralPath (Join-Path $stage '.windows-ai-control-install') -Value 'WindowsAIControl-v1'
+ Assert-ControlTree $dest
  Move-Item -LiteralPath $dest -Destination $previous
- try{Move-Item -LiteralPath $stage -Destination $dest}catch{Move-Item -LiteralPath $previous -Destination $dest;throw}
+ try{if(Test-Path -LiteralPath $dest){throw 'Destination appeared during update'}; Move-Item -LiteralPath $stage -Destination $dest}catch{if(!(Test-Path -LiteralPath $dest)){Move-Item -LiteralPath $previous -Destination $dest}else{Write-Warning "Previous installation retained at $previous; destination requires manual review"};throw}
  Write-Host "Updated: $dest"
  Write-Host "Previous application retained: $previous"
 }catch{

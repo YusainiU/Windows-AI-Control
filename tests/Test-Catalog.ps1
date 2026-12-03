@@ -62,3 +62,19 @@ foreach($bad in @($xml.OuterXml.Replace('-Action Check','-Action Apply'),$xml.Ou
 Write-Host 'Monitoring ownership checks passed'
 
 foreach($id in @('ConsumerFeatures','TailoredExperiences','CloudSearch','StartWebSuggestions')){if(!($p|Where-Object Id -eq $id).Review){throw "Unverified policy eligible: $id"}}
+
+Import-Module (Join-Path $root 'modules/InstallSafety.psm1') -Force
+Assert-ControlTree (Join-Path $root 'modules')
+$tmp=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+try {
+ New-Item -ItemType Directory -Path $tmp | Out-Null
+ New-Item -ItemType Directory -Path (Join-Path $tmp 'target') | Out-Null
+ New-Item -ItemType Junction -Path (Join-Path $tmp 'link') -Target (Join-Path $tmp 'target') | Out-Null
+ $rejected=$false
+ try {Assert-ControlTree $tmp}catch{$rejected=$true}
+ if(!$rejected){throw 'Junction accepted by installation guard'}
+} finally {
+ if(Test-Path -LiteralPath (Join-Path $tmp 'link')){[IO.Directory]::Delete((Join-Path $tmp 'link'))}
+ if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Recurse -Force}
+}
+Write-Host 'Installation tree safety checks passed'

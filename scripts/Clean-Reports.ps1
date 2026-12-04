@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess=$true,ConfirmImpact='High')]
-param([ValidateRange(1,3650)][int]$OlderThanDays=30,[switch]$Preview)
+param([ValidateRange(1,3650)][int]$OlderThanDays=30,[switch]$Preview,[string[]]$ApprovedPath)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot '../modules/InstallSafety.psm1') -Force
 $root=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
@@ -21,6 +21,7 @@ foreach($parent in $parents){
  if($dir.LastWriteTime -ge $cutoff){continue}
  $candidate=[pscustomobject]@{Path=$dir.FullName;Files=$items.Count;Bytes=($items|Measure-Object Length -Sum).Sum;Modified=$dir.LastWriteTime}
  if($Preview){$candidate;continue}
+ if($PSBoundParameters.ContainsKey('ApprovedPath') -and $dir.FullName -notin $ApprovedPath){continue}
  if($PSCmdlet.ShouldProcess($dir.FullName,'Delete ordinary audit report files')){
  Assert-ControlAncestors $dir.FullName
  $fresh=@(Get-ChildItem -LiteralPath $dir.FullName -Force)

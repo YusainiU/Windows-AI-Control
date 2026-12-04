@@ -60,10 +60,14 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBlock Text="Reports and monitoring" FontSize="22" FontWeight="SemiBold"/>
 <WrapPanel Margin="0,12,0,0">
 <Button Name="Reports" Content="Open reports folder" Padding="14,9" Margin="4"/>
-<Button Name="CleanReports" Content="Clean reports older than 30 days" Padding="14,9" Margin="4"/>
+<TextBlock Text="Retention (days)" VerticalAlignment="Center" Margin="8,0"/><ComboBox Name="Retention" Width="85" SelectedIndex="2" VerticalAlignment="Center"><ComboBoxItem Content="7"/><ComboBoxItem Content="14"/><ComboBoxItem Content="30"/><ComboBoxItem Content="90"/><ComboBoxItem Content="365"/></ComboBox>
+<Button Name="ReportInventory" Content="Preview cleanup" Padding="14,9" Margin="4"/>
+<Button Name="CleanReports" Content="Clean old reports" Padding="14,9" Margin="4"/>
+<Button Name="InspectAdmx" Content="Inspect local ADMX" Padding="14,9" Margin="4"/>
 <Button Name="EnableMonitor" Content="Enable Recommended monitoring" Padding="14,9" Margin="4"/>
 <Button Name="DisableMonitor" Content="Disable monitoring" Padding="14,9" Margin="4"/>
 </WrapPanel>
+<TextBox Name="ReportInventoryText" IsReadOnly="True" TextWrapping="Wrap" Height="220" VerticalScrollBarVisibility="Auto" Margin="0,8"/>
 <TextBlock Text="Monitoring is read-only and runs daily at 09:00 while signed in. Use a native Windows installation." TextWrapping="Wrap" Margin="0,12,0,0"/>
 </StackPanel>
 </TabItem>
@@ -300,15 +304,26 @@ if(!$desktopAdmin){
 }
 $window.FindName('Wizard').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action OpenSystemRestore}})
 $window.FindName('Reports').Add_Click({Invoke-UiSafe {if(!(Test-Path -LiteralPath $reports)){throw 'Run an audit first.'};Start-Process explorer.exe -ArgumentList ('"'+$reports+'"')}})
+$window.FindName('ReportInventory').Add_Click({Invoke-UiSafe {
+ $days=[int]$window.FindName('Retention').SelectedItem.Content
+ $rows=@(& (Join-Path $PSScriptRoot 'scripts/Clean-Reports.ps1') -OlderThanDays $days -Preview)
+ $kb=[math]::Round(($rows|Measure-Object Bytes -Sum).Sum/1KB,1)
+ $window.FindName('ReportInventoryText').Text="Eligible folders: $($rows.Count); reclaimable: $kb KB"+[Environment]::NewLine+($rows|Format-Table Modified,Bytes,Path -AutoSize|Out-String -Width 220)
+}})
+$window.FindName('InspectAdmx').Add_Click({Invoke-UiSafe {
+ $result=& (Join-Path $PSScriptRoot 'scripts/Inspect-Admx.ps1')
+ $window.FindName('ReportInventoryText').Text=($result.Policies|Format-Table Id,Status -AutoSize|Out-String -Width 160)+[Environment]::NewLine+($result.Warnings -join [Environment]::NewLine)
+}})
 $window.FindName('CleanReports').Add_Click({Invoke-UiSafe {
  if($desktopAdmin){throw 'Use the standard-user desktop for report cleanup.'}
  $cleaner=Join-Path $PSScriptRoot 'scripts/Clean-Reports.ps1'
- $candidates=@(& $cleaner -Preview)
- if(!$candidates.Count){[Windows.MessageBox]::Show('No eligible ordinary reports older than 30 days. Recovery files are preserved.','Report cleanup')|Out-Null;return}
+ $days=[int]$window.FindName('Retention').SelectedItem.Content
+ $candidates=@(& $cleaner -OlderThanDays $days -Preview)
+ if(!$candidates.Count){[Windows.MessageBox]::Show('No eligible ordinary reports for the selected retention period. Recovery files are preserved.','Report cleanup')|Out-Null;return}
  $size=[math]::Round(($candidates|Measure-Object Bytes -Sum).Sum/1KB,1)
  $paths=($candidates|Select-Object -ExpandProperty Path) -join [Environment]::NewLine
  if([Windows.MessageBox]::Show("Permanently delete $($candidates.Count) ordinary report folders ($size KB)? Recovery files are excluded. Candidates will be rechecked before deletion.",'Confirm report cleanup','YesNo','Warning') -ne 'Yes'){return}
- $removed=@(& $cleaner -Confirm:$false)
+ $removed=@(& $cleaner -OlderThanDays $days -ApprovedPath @($candidates.Path) -Confirm:$false)
  [Windows.MessageBox]::Show("Removed $($removed.Count) report folders.",'Report cleanup')|Out-Null
 }})
 $window.FindName('EnableMonitor').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action EnableMonitoring}})

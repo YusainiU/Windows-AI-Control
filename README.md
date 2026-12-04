@@ -284,3 +284,5 @@ Optional -TemplateDirectory points to a separately obtained template folder (e.g
 ### Report cleanup
 
 Use Reports and monitoring > Clean reports older than 30 days in the standard-user desktop. CLI: ` .\scripts\Clean-Reports.ps1 -Preview ` lists candidates; ` .\scripts\Clean-Reports.ps1 -OlderThanDays 30 -WhatIf ` previews deletion; omit WhatIf to request confirmation. Only GUID-named ordinary audit folders under the default report root (including desktop GUID containers) with exclusively audit.json/html/txt files older than the cutoff qualify. Backups, recovery records, unknown files, links and nested folders are excluded. Empty desktop containers are retained. Deletion is permanent; no scheduled cleanup. Do not run elevated or concurrently with other report operations.
+
+The desktop now offers retention choices of 7, 14, 30, 90 or 365 days, a cleanup preview with reclaimable storage, and a local ADMX inspection button. ADMX results are textual evidence only. Cleanup is restricted to the paths approved in the confirmation scan. The fixture regression test uses an isolated temporary LOCALAPPDATA, not real reports.

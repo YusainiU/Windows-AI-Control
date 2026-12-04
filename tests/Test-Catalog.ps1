@@ -72,6 +72,9 @@ try {
  New-Item -ItemType Junction -Path (Join-Path $tmp 'link') -Target (Join-Path $tmp 'target') | Out-Null
  $rejected=$false
  try {Assert-ControlTree $tmp}catch{$rejected=$true}
+ $ancestorRejected=$false
+ try {Assert-ControlAncestors (Join-Path $tmp 'link')}catch{$ancestorRejected=$true}
+ if(!$ancestorRejected){throw 'Redirected ancestor accepted'}
  if(!$rejected){throw 'Junction accepted by installation guard'}
 } finally {
  if(Test-Path -LiteralPath (Join-Path $tmp 'link')){[IO.Directory]::Delete((Join-Path $tmp 'link'))}
@@ -126,3 +129,7 @@ foreach($token in @('ExitFile','WaitForExit()','TryParse','OutputFormat','Silent
 foreach($token in @('SelectionSummary','ClearSelection','customIds','Full system audit','CanChoose')){if(!$gui.Contains($token)){throw "Missing custom selection feature: $token"}}
 
 if(!$main.Contains('AllowExperimentalChanges') -or !$main.Contains('Restoration of manual-review policy')){throw 'Protected CLI mutation gate missing'}
+
+$launcher=Get-Content -LiteralPath (Join-Path $root 'Launch-GUI.cmd') -Raw
+if($launcher -match '(?i)-Verb\s+RunAs' -or $gui.Contains('#Requires -RunAsAdministrator')){throw 'Default desktop launch must not request elevation'}
+if(!$gui.Contains('Standard-user beta (limited audit)')){throw 'Limited audit mode label missing'}

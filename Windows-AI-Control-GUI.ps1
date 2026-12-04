@@ -1,7 +1,7 @@
 #Requires -Version 5.1
-#Requires -RunAsAdministrator
 param()
 $ErrorActionPreference='Stop'
+$desktopAdmin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if($PSVersionTable.PSEdition -ne 'Desktop' -or [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Launch using Windows PowerShell 5.1 with -STA.'}
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 Import-Module (Join-Path $PSScriptRoot 'modules/PolicyCatalog.psm1') -Force
@@ -290,6 +290,13 @@ $window.FindName('DeletePoint').IsEnabled=$false
 $window.FindName('Apply').IsEnabled=$false
 $window.FindName('ExecuteRestore').IsEnabled=$false
 $window.FindName('CreatePoint').IsEnabled=$false
+if(!$desktopAdmin){
+ foreach($control in @('Protection','ListPoints','Backup','Restore','Wizard')){
+ $window.FindName($control).IsEnabled=$false
+ $window.FindName($control).ToolTip='Requires an administrator session; unavailable in standard-user preview.'
+ }
+ $window.Title='Windows AI Control | Standard-user beta (limited audit)'
+}
 $window.FindName('Wizard').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action OpenSystemRestore}})
 $window.FindName('Reports').Add_Click({Invoke-UiSafe {if(!(Test-Path -LiteralPath $reports)){throw 'Run an audit first.'};Start-Process explorer.exe -ArgumentList ('"'+$reports+'"')}})
 $window.FindName('EnableMonitor').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action EnableMonitoring}})

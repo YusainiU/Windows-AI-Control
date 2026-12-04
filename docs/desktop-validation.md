@@ -10,3 +10,7 @@ Use a reviewed native Windows checkout and Windows PowerShell 5.1. No policy cha
 6. Close the GUI, test update from a separate checkout, relaunch and confirm reports remain. Test uninstall only if desired; it preserves policies and reports. Verify matching shortcuts are removed by graphical uninstall.
 
 Record Windows edition/build, operation results, screenshots without personal identifiers, and before/after audit comparison. Native mutation, deletion, recovery and policy enforcement remain untested. Do not publish a stable release on the basis of these checks.
+
+## Reported native validation
+
+User reported all 24 Stage A–D desktop checks passed on 2026-12-04, including AdvertisingId preview, with feedback that raw results were difficult to interpret. This is user-reported validation of the previous GUI, not validation of the structured-results update. Actual mutations remain untested.

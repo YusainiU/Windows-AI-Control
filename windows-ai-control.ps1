@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding(SupportsShouldProcess=$true)]
-param([ValidateSet('Menu','Audit','Disable','RemoveApps','RemoveRecall','Restore','Verify','Apply','Backup','Check','EnableMonitoring','DisableMonitoring','ListPolicies','ExportProfile','ImportProfile','ListRestorePoints','NewRestorePoint','DeleteRestorePoint','OpenSystemRestore','ProtectionStatus')][string]$Action='Menu', [string[]]$Feature, [ValidateSet('Recommended','Maximum','Privacy','Custom')][string]$Profile='Recommended', [string]$Backup, [string]$ProfileFile, [string]$OutputDirectory="$env:LOCALAPPDATA\Windows-AI-Control", [switch]$CreateRestorePoint, [string]$RestorePointRecord, [switch]$ConfirmRollbackReuse)
+param([ValidateSet('Menu','Audit','Disable','RemoveApps','RemoveRecall','Restore','Verify','Apply','Backup','Check','EnableMonitoring','DisableMonitoring','ListPolicies','ExportProfile','ImportProfile','ListRestorePoints','NewRestorePoint','DeleteRestorePoint','OpenSystemRestore','ProtectionStatus','PreviewPolicy')][string]$Action='Menu', [string[]]$Feature, [ValidateSet('Recommended','Maximum','Privacy','Custom')][string]$Profile='Recommended', [string]$Backup, [string]$ProfileFile, [string]$OutputDirectory="$env:LOCALAPPDATA\Windows-AI-Control", [switch]$CreateRestorePoint, [string]$RestorePointRecord, [switch]$ConfirmRollbackReuse)
 $ErrorActionPreference='Stop'
 $entryScript=$PSCommandPath
 Import-Module (Join-Path $PSScriptRoot 'modules/PolicyCatalog.psm1') -Force
@@ -82,11 +82,19 @@ function Invoke-Action([string]$mode){
  }
  return
  }
+ if($mode -eq 'PreviewPolicy'){
+ $selected=@(Select-ControlPolicy -Policies $policies -Profile $Profile -Feature $Feature)
+ $rows=@($selected|ForEach-Object {Read-Policy $_})
+ $a=[pscustomobject]@{Edition=$os.Caption;Build=$os.BuildNumber;Policies=$rows;Warnings=@('Preview only: no registry changes. Enforcement unverified. Recall snapshot deletion may be irreversible if later applied.');Apps=@();Provisioned=@();Optional=@();Tasks=@()}
+ Export-Audit $a (New-RunDirectory)
+ return
+ }
  if($mode -eq 'Check'){
  $a=Get-Audit
  $selected=@(Select-ControlPolicy -Policies $policies -Profile $Profile -Feature $Feature)
  $drift=@($a.Policies|Where-Object {$_.Id -in $selected.Id -and $_.Status -ne 'Policy configured (enforcement unverified)'})
  $a|Add-Member NoteProperty PolicyDrift $drift
+ $a|Add-Member NoteProperty SelectedPolicyIds @($selected.Id)
  if($PSCmdlet.ShouldProcess($OutputDirectory,'Export profile compliance report')){Export-Audit $a (New-RunDirectory)}
  Write-Host "Profile $Profile : $($selected.Count - $drift.Count) of $($selected.Count) eligible settings match; $($drift.Count) differ. Enforcement unverified."
  if($drift.Count){$drift|Select-Object Id,Exists,Kind,Value,Target|Format-Table -AutoSize|Out-Host}

@@ -114,3 +114,5 @@ foreach($name in @('Setup.cmd','Setup-GUI.ps1','scripts/Shortcuts.ps1')){if(!(Te
 foreach($control in @('Apply','ExecuteRestore','CreatePoint','DeletePoint')){if(!$gui.Contains("FindName('$control').IsEnabled="+'$false')){throw "Missing desktop safety gate: $control"}}
 
 if(!$gui.Contains('Protected desktop preview') -or !$gui.Contains('StrokeStartLineCap')){throw 'Desktop branding missing'}
+
+foreach($control in @('ResultPolicies','ResultSummary','OpenResult')){if(!$gui.Contains('Name="'+$control+'"')){throw "Missing result control $control"}}

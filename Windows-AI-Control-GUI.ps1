@@ -66,7 +66,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBlock Text="Monitoring is read-only and runs daily at 09:00 while signed in. Use a native Windows installation." TextWrapping="Wrap" Margin="0,12,0,0"/>
 </StackPanel>
 </TabItem>
-<TabItem Header="Operation results"><DockPanel Margin="12"><ProgressBar Name="Progress" DockPanel.Dock="Top" Height="8" IsIndeterminate="False" Margin="0,0,0,10"/><TextBox Name="Results" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" AcceptsReturn="True"/></DockPanel></TabItem><TabItem Header="About"><StackPanel Margin="20"><TextBlock Text="Windows AI Control" FontSize="26" FontWeight="SemiBold"/><TextBlock Text="0.1.0-beta.1 development preview | GPL-3.0" Margin="0,8,0,0"/><TextBlock Text="Independent open-source Windows policy utility. Registry configuration is not proof of enforcement. Native recovery and destructive operations remain unvalidated." TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel></TabItem></TabControl>
+<TabItem Header="Operation results"><DockPanel Margin="12"><ProgressBar Name="Progress" DockPanel.Dock="Top" Height="8" IsIndeterminate="False" Margin="0,0,0,10"/><TabControl><TabItem Header="Summary"><DockPanel><StackPanel DockPanel.Dock="Top" Margin="8"><TextBlock Name="ResultTitle" FontSize="23" FontWeight="SemiBold" Text="No operation yet"/><TextBlock Name="ResultSummary" TextWrapping="Wrap" Margin="0,8,0,8"/><Button Name="OpenResult" Content="Open HTML report" HorizontalAlignment="Left" Padding="12,6" IsEnabled="False"/></StackPanel><TextBlock Name="ResultWarnings" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="8"/><DataGrid Name="ResultPolicies" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="Policy" Binding="{Binding Id}" Width="150"/><DataGridTextColumn Header="Current value" Binding="{Binding Current}" Width="100"/><DataGridTextColumn Header="Target" Binding="{Binding Target}" Width="70"/><DataGridTextColumn Header="Status / proposed action" Binding="{Binding Outcome}" Width="*"/><DataGridTextColumn Header="Registry value name" Binding="{Binding Name}" Width="180"/></DataGrid.Columns></DataGrid></DockPanel></TabItem><TabItem Header="Diagnostics"><TextBox Name="Results" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" AcceptsReturn="True"/></TabItem></TabControl></DockPanel></TabItem><TabItem Header="About"><StackPanel Margin="20"><TextBlock Text="Windows AI Control" FontSize="26" FontWeight="SemiBold"/><TextBlock Text="0.1.0-beta.1 development preview | GPL-3.0" Margin="0,8,0,0"/><TextBlock Text="Independent open-source Windows policy utility. Registry configuration is not proof of enforcement. Native recovery and destructive operations remain unvalidated." TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel></TabItem></TabControl>
 </DockPanel>
 </Window>
 '@
@@ -90,6 +90,35 @@ function Refresh-PolicyGrid {
 Refresh-PolicyGrid
 $window.FindName('Search').Add_TextChanged({Refresh-PolicyGrid})
 $window.FindName('Refresh').Add_Click({Refresh-PolicyGrid})
+$script:resultHtml=$null
+$window.FindName('OpenResult').Add_Click({
+ if($script:resultHtml -and (Test-Path -LiteralPath $script:resultHtml -PathType Leaf)){Start-Process -FilePath $script:resultHtml}
+})
+function Show-StructuredResult($w,$output,$errors){
+ $window.FindName('ResultTitle').Text=$w.Action
+ $window.FindName('ResultPolicies').ItemsSource=$null
+ $window.FindName('ResultWarnings').Text=''
+ $script:resultHtml=$null
+ $window.FindName('OpenResult').IsEnabled=$false
+ $window.FindName('ResultSummary').Text=if($w.Process.ExitCode -eq 0){"Operation completed. See Diagnostics for detailed output."}else{"Operation failed (exit $($w.Process.ExitCode)). See Diagnostics."}
+ if($w.Process.ExitCode -ne 0){return}
+ if(!$w.ReportRoot){$window.FindName('ResultSummary').Text=(@($output,$errors) -join [Environment]::NewLine);return}
+ $files=@(Get-ChildItem -LiteralPath $w.ReportRoot -Filter audit.json -Recurse -File -ErrorAction SilentlyContinue)
+ if($files.Count -ne 1){$window.FindName('ResultSummary').Text='No unique structured report was produced. See Diagnostics.';return}
+ $a=Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
+ $rows=@($a.Policies)
+ if($w.Action -eq 'Check'){$rows=@($rows|Where-Object Id -in @($a.SelectedPolicyIds))}
+ $matches=@($rows|Where-Object Status -eq 'Policy configured (enforcement unverified)').Count
+ $window.FindName('ResultSummary').Text="$($w.Profile) | $($rows.Count) policies | $matches match target | $($rows.Count-$matches) differ. Registry match is not proof of enforcement."
+ $window.FindName('ResultPolicies').ItemsSource=@(foreach($row in $rows){
+ $current=if($row.Exists){ConvertTo-Json -InputObject $row.Value -Compress -Depth 8}else{'Not configured'}
+ $outcome=if($row.Review){'Manual review only'}elseif($row.Status -eq 'Policy configured (enforcement unverified)'){'Matches target; no change needed'}elseif($w.Action -eq 'PreviewPolicy'){'Would set target DWORD; no change made'}else{'Differs from target'}
+ [pscustomobject]@{Id=$row.Id;Current=$current;Target=$row.Target;Outcome=$outcome;Name=$row.Name}
+ })
+ $window.FindName('ResultWarnings').Text=(@($a.Warnings) -join ' | ')
+ $html=Join-Path $files[0].DirectoryName 'audit.html'
+ if(Test-Path -LiteralPath $html -PathType Leaf){$script:resultHtml=$html;$window.FindName('OpenResult').IsEnabled=$true}
+}
 $script:worker=$null
 $timer=New-Object Windows.Threading.DispatcherTimer
 $timer.Interval=[TimeSpan]::FromMilliseconds(300)
@@ -102,8 +131,9 @@ $timer.Add_Tick({
  $errors=Get-Content -LiteralPath $w.Err -Raw -ErrorAction SilentlyContinue
  $window.FindName('Results').Text=(@("Exit code: $($w.Process.ExitCode)",$output,$errors) -join [Environment]::NewLine)
  $window.FindName('Status').Text="Operation finished (exit $($w.Process.ExitCode)). Review results; registry match is not enforcement."
+ Show-StructuredResult $w $output $errors
  Refresh-PolicyGrid
- }finally{
+ }catch{$window.FindName('ResultSummary').Text=$_.Exception.Message}finally{
  Remove-Item -LiteralPath $w.Out,$w.Err -Force -ErrorAction SilentlyContinue
  $script:worker=$null
  $window.FindName('Progress').IsIndeterminate=$false
@@ -116,7 +146,12 @@ function Invoke-DesktopEngine {
  param([string]$Action,[string]$ProfileName='Recommended',[string[]]$Ids=@(),[string]$File,[switch]$Preview,[switch]$Reuse)
  # Encode a fixed command with quoted literal arguments; never interpolate executable user input.
  $quote={param([string]$v) "'"+$v.Replace("'","''")+"'"}
+ $reportRoot=$null
+ if($Action -in @('Audit','Check','PreviewPolicy','Backup')){
+ $reportRoot=Join-Path $reports ("desktop-"+[guid]::NewGuid().ToString())
+ }
  $command='& '+(& $quote $engine)+' -Action '+(& $quote $Action)+' -Profile '+(& $quote $ProfileName)
+ if($reportRoot){$command+=' -OutputDirectory '+(& $quote $reportRoot)}
  if($Ids.Count){$command+=' -Feature @('+ (($Ids|ForEach-Object {& $quote $_}) -join ',')+')'}
  if($File){$parameter=if($Action -eq 'DeleteRestorePoint'){' -RestorePointRecord '}else{' -Backup '};$command+=$parameter+(& $quote $File)}
  if($Preview){$command+=' -WhatIf'}
@@ -127,10 +162,14 @@ function Invoke-DesktopEngine {
  $err=[IO.Path]::GetTempFileName()
  try {
  $process=Start-Process -FilePath $exe -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$encoded) -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
- $script:worker=@{Process=$process;Out=$out;Err=$err}
+ $script:worker=@{Process=$process;Out=$out;Err=$err;Action=$Action;Profile=$ProfileName;ReportRoot=$reportRoot}
  $window.FindName('Tabs').SelectedIndex=3
  $window.FindName('Tabs').IsEnabled=$false
  $window.FindName('Results').Text="Running $Action..."
+ $window.FindName('ResultTitle').Text="Running $Action..."
+ $window.FindName('ResultSummary').Text='Please wait.'
+ $window.FindName('ResultPolicies').ItemsSource=$null
+ $window.FindName('OpenResult').IsEnabled=$false
  $window.FindName('Progress').IsIndeterminate=$true
  $window.FindName('Status').Text="Running $Action. Please wait."
  $timer.Start()
@@ -148,6 +187,7 @@ function Invoke-ProfileAction([string]$Action,[bool]$Preview){
  if(!$Preview -and @($selected|Where-Object Id -in @('Recall','RecallSnapshots')).Count){throw 'Recall-related changes are disabled in this desktop preview. Choose another profile or Custom.'}
  if(!$Preview -and [Windows.MessageBox]::Show('Apply selected policies? A verified restore point is required.','Confirm changes','YesNo','Warning') -ne 'Yes'){return}
  }
+ if($Action -eq 'Apply' -and $Preview){Invoke-DesktopEngine -Action PreviewPolicy -ProfileName $name -Ids $ids;return}
  Invoke-DesktopEngine -Action $Action -ProfileName $name -Ids $ids -Preview:$Preview
 }
 function Select-RecoveryFile([string]$Name){

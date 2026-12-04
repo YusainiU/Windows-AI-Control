@@ -245,3 +245,7 @@ The desktop preview disables Apply, actual registry rollback, restore point crea
 ## First desktop smoke test
 
 Use a separate native Windows checkout (not a WSL UNC path). In the reviewed feature branch, double-click Setup.cmd, choose Install (or Update if already installed), Create shortcuts, then Launch. If execution policy blocks scripts, do not permanently weaken it; report the error. The desktop preview includes a custom vector shield header; shortcuts still use a stock Windows icon. Follow docs/desktop-validation.md. Do not execute CLI mutation actions.
+
+### Structured desktop results
+
+`-Action PreviewPolicy` creates a read-only report of selected eligible policies, including those already matching. No policy mutation is performed. Desktop Audit, Check, Preview and Backup use isolated report directories; the Summary tab shows structured policy rows, while Diagnostics retains engine output. Open HTML report opens the report associated with the current operation. Recovery operations without structured reports retain textual summaries. Native desktop validation of this update is pending.

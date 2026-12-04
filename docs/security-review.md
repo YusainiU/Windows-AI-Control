@@ -1,8 +1,7 @@
-# Release candidate security review
+# Protected beta security review
 
-- Install and update copy only named components from a reviewed checkout, reject reparse points in copied trees, and stage before activation. Uninstall checks each directory before descending. Update retains the previous installation and avoids moving it into an unexpectedly recreated destination.
-- Monitoring uses the current SID, interactive logon, limited privilege and a read-only Check action. Removal validates description, principal, executable and arguments. This is a structural ownership check, not authentication.
-- Registry writes and package removal require elevation; backup files are not authenticated. Only trust reviewed local backups and check the preview. Recall deletion is irreversible.
-- Install/update/uninstall do not require elevation for the normal current-user installation. Run these from a trusted checkout. User-writable directories are not a security boundary against concurrent malicious processes; filesystem checks are not atomic.
-- Reports contain machine/user identifiers; redact before sharing.
-- Final runtime gate: repeat install/update/uninstall and monitoring lifecycle after the changes, plus consolidated tests. Actual registry mutation/restore and removal only in a disposable VM. Seven catalogue entries remain audit-only. No stable release certification.
+- S-04: catalogue reviewed structurally; all 28 primary-source mappings still pending independent evidence and runtime enforcement tests.
+- S-05: elevated GUI launches from user-writable LOCALAPPDATA. This is not a trusted administrative installation boundary. Before normal mutation support, design an administrator-owned installation or narrowly scoped elevated helper. Alternate credentials change HKCU identity.
+- S-06: existing recursive reparse checks, ownership marker and staged updates reviewed. Added ancestor and staged tree checks. Residual risks include TOCTOU, concurrent processes, mutable checkout, and unsigned distribution. Marker is not authentication.
+- S-07: restore creation verifies a unique new sequence; rollback/deletion compare recorded identity with live points. Records are editable and not authenticated. Native PowerShell 5.1 requirement made explicit. Restore points are not full backups; recovery and deletion remain untested on a disposable Windows VM.
+- No normal policy mutations enabled. Do not treat this review as a security certification.

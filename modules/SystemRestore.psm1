@@ -1,4 +1,5 @@
 function Get-ControlRestorePoints {
+ if($PSVersionTable.PSEdition -ne 'Desktop' -or !(Get-Command Get-ComputerRestorePoint -ErrorAction SilentlyContinue)){throw 'System Restore operations require native Windows PowerShell 5.1.'}
  Get-ComputerRestorePoint -ErrorAction Stop
 }
 function New-ControlRestorePoint {

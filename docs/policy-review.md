@@ -14,3 +14,18 @@ Home edition enforcement remains unverified. Recall snapshot deletion cannot be 
 ## Release gate
 
 All 28 mappings remain pending independent documentary verification. No source was independently retrieved in this change. Before enabling normal mutations, record exact registry key, value name, type, semantics, supported edition/build and primary source evidence for each entry, then test on disposable Windows systems. Keep unsupported entries audit-only. CLI mutation now requires explicit experimental opt-in; this does not certify the mappings.
+
+## Independent evidence batch 1 — 2026-12-04
+
+The following six catalogue entries were compared directly with Microsoft Learn. Registry mapping and target semantics agree; runtime enforcement and Windows Home remain unverified. For CSP entries, integer semantics are documented but native ADMX registry type still needs independent inspection.
+
+| ID | Evidence | Limitation |
+|---|---|---|
+| Recall | [WindowsAI](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai#allowrecallenablement): machine key WindowsAI, AllowRecallEnablement=0 | 24H2 build 26100.3915+, supported commercial editions; removes payload and snapshots, restart |
+| AdvertisingId | [Privacy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy#disableadvertisingid): machine AdvertisingInfo, DisabledByGroupPolicy=1 | Home not established |
+| OnlineSpeech | [Privacy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy#allowinputpersonalization): machine InputPersonalization, AllowInputPersonalization=0 | Cloud dictation affected |
+| CrossDeviceClipboard | [Privacy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy#allowcrossdeviceclipboard): machine Windows System, AllowCrossDeviceClipboard=0 | Clipboard sync affected |
+| EdgeSidebar | [Edge](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/hubssidebarenabled): mandatory Edge key, HubsSidebarEnabled DWORD 0 | Personal Microsoft account profiles excluded; toolbar Copilot separate from Edge 141 |
+| NotepadAI | [Notepad](https://learn.microsoft.com/en-us/windows/client-management/manage-notepad?tabs=reg): HKLM WindowsNotepad, DisableAIFeatures=1 | Commercial environment, Notepad 11.2503.16.0+, native type still to inspect |
+
+22 other entries remain pending direct documentary comparison. No eligibility or mutation gates changed. This batch does not certify enforcement.

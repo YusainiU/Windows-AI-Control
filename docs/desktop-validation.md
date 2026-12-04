@@ -14,3 +14,5 @@ Record Windows edition/build, operation results, screenshots without personal id
 ## Reported native validation
 
 User reported all 24 Stage A–D desktop checks passed on 2026-12-04, including AdvertisingId preview, with feedback that raw results were difficult to interpret. This is user-reported validation of the previous GUI, not validation of the structured-results update. Actual mutations remain untested.
+
+User screenshot confirms native custom checkbox selection, two selected IDs (ClickToDo and LegacyCopilot), dynamic counts and disabled Apply on 2026-12-04. This does not establish persistence, preview filtering or the complete reporting checklist. Follow-up layout wraps compatibility descriptions and adds alternating table rows; native validation pending.

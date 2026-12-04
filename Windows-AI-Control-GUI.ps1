@@ -29,10 +29,10 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <Button Name="Preview" Content="Preview changes" Padding="14,7" Margin="3"/>
 <Button Name="Apply" Content="Apply changes" Padding="14,7" Margin="3"/>
 </WrapPanel>
-<TextBlock DockPanel.Dock="Bottom" Text="For Custom, select one or more eligible rows using Ctrl or Shift. Preview before applying. Actual policy changes are disabled pending runtime validation." TextWrapping="Wrap" Margin="0,10,0,0"/>
-<DataGrid Name="Policies" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserAddRows="False" HeadersVisibility="Column">
+<TextBlock DockPanel.Dock="Bottom" Text="Choose Custom and tick eligible policies. Audit all ignores selection. Actual policy changes remain disabled." TextWrapping="Wrap" Margin="0,10,0,0"/>
+<StackPanel DockPanel.Dock="Top" Margin="0,0,0,8"><TextBlock Name="SelectionSummary" TextWrapping="Wrap" FontWeight="SemiBold"/><Button Name="ClearSelection" Content="Clear selection" HorizontalAlignment="Left" Padding="8,4" Margin="0,4,0,0"/></StackPanel><DataGrid Name="Policies" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserAddRows="False" HeadersVisibility="Column">
 <DataGrid.Columns>
-<DataGridTextColumn Header="Policy" Binding="{Binding Id}" Width="170"/>
+<DataGridTemplateColumn Header="Select" Width="55"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox HorizontalAlignment="Center" IsChecked="{Binding Chosen, Mode=OneWay}" IsEnabled="{Binding CanChoose}" Tag="{Binding Id}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="Policy" Binding="{Binding Id}" Width="170"/>
 <DataGridTextColumn Header="Registry status" Binding="{Binding Status}" Width="150"/><DataGridTextColumn Header="Profile" Binding="{Binding Profile}" Width="110"/>
 <DataGridCheckBoxColumn Header="Audit only" Binding="{Binding Review}" Width="85"/>
 <DataGridTextColumn Header="Compatibility / limitations" Binding="{Binding Compatibility}" Width="*"/>
@@ -72,6 +72,17 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 '@
 $reader=New-Object System.Xml.XmlNodeReader $xaml
 $window=[Windows.Markup.XamlReader]::Load($reader)
+$script:customIds=@{}
+function Update-CustomSummary {
+ $custom=[string]$window.FindName('Profile').SelectedItem.Content -eq 'Custom'
+ $ids=@($catalog|Where-Object {$script:customIds.ContainsKey($_.Id) -and !$_.Review}|ForEach-Object {$_.Id})
+ $window.FindName('SelectionSummary').Text=if($custom){if($ids.Count){"Selected policies ($($ids.Count)): "+($ids -join ', ')}else{'Selected policies (0): tick eligible policies below.'}}else{'Choose Custom to select individual policies. Audit all always scans the full catalogue.'}
+ $window.FindName('ClearSelection').IsEnabled=$custom -and $ids.Count -gt 0
+ $window.FindName('Preview').Content=if($custom){"Preview selected ($($ids.Count))"}else{'Preview changes'}
+ $window.FindName('Check').Content=if($custom){"Check selected ($($ids.Count))"}else{'Check profile'}
+ $window.FindName('Preview').IsEnabled=!$custom -or $ids.Count -gt 0
+ $window.FindName('Check').IsEnabled=!$custom -or $ids.Count -gt 0
+}
 function Refresh-PolicyGrid {
  $filter=[string]$window.FindName('Search').Text
  $rows=@(foreach($p in $catalog){
@@ -83,10 +94,23 @@ function Refresh-PolicyGrid {
  $status=if($key.GetValueKind($p.Name).ToString() -eq 'DWord' -and $key.GetValue($p.Name) -eq $p.Value){'Matches target'}else{'Different value'}
  }
  }catch [System.Management.Automation.ItemNotFoundException]{}catch{$status='Read failed'}
- [pscustomobject]@{Id=$p.Id;Profile=$p.Profile;Review=$p.Review;Compatibility=$p.Compatibility;Status=$status}
+ [pscustomobject]@{Id=$p.Id;Profile=$p.Profile;Review=$p.Review;Compatibility=$p.Compatibility;Status=$status;Chosen=$script:customIds.ContainsKey($p.Id);CanChoose=(!$p.Review -and [string]$window.FindName('Profile').SelectedItem.Content -eq 'Custom')}
  })
  $window.FindName('Policies').ItemsSource=$rows
+ Update-CustomSummary
 }
+$window.FindName('Policies').AddHandler([Windows.Controls.Primitives.ButtonBase]::ClickEvent,[Windows.RoutedEventHandler]{
+ param($sender,$eventArgs)
+ $box=$eventArgs.OriginalSource
+ if($box -isnot [Windows.Controls.CheckBox] -or !$box.Tag){return}
+ if([string]$window.FindName('Profile').SelectedItem.Content -ne 'Custom'){return}
+ $id=[string]$box.Tag
+ if(!@($catalog|Where-Object {$_.Id -eq $id -and !$_.Review}).Count){return}
+ if($box.IsChecked){$script:customIds[$id]=$true}else{$script:customIds.Remove($id)}
+ Update-CustomSummary
+})
+$window.FindName('ClearSelection').Add_Click({$script:customIds.Clear();Refresh-PolicyGrid})
+$window.FindName('Profile').Add_SelectionChanged({Refresh-PolicyGrid})
 Refresh-PolicyGrid
 $window.FindName('Search').Add_TextChanged({Refresh-PolicyGrid})
 $window.FindName('Refresh').Add_Click({Refresh-PolicyGrid})
@@ -102,7 +126,7 @@ function Show-StructuredResult($w,$output,$errors){
  $window.FindName('Components').ItemsSource=$null
  $window.FindName('ComponentSummary').Text='No component inventory for this operation.'
  $window.FindName('PolicyDetails').Text='Select a policy to inspect its details.'
- $window.FindName('ResultTitle').Text=$w.Action
+ $window.FindName('ResultTitle').Text=if($w.Action -eq 'Audit'){'Full system audit'}elseif($w.Action -eq 'PreviewPolicy'){'Policy change preview'}else{$w.Action}
  $window.FindName('ResultPolicies').ItemsSource=$null
  $window.FindName('ResultWarnings').Text=''
  $script:resultHtml=$null
@@ -127,7 +151,8 @@ function Show-StructuredResult($w,$output,$errors){
  $eligible=@($rows|Where-Object {!$_.Review})
  $matches=@($eligible|Where-Object Status -eq 'Policy configured (enforcement unverified)').Count
  $reviewCount=@($rows|Where-Object Review).Count
- $window.FindName('ResultSummary').Text="$($w.Profile) | $($eligible.Count) eligible | $matches match target | $($eligible.Count-$matches) differ | $reviewCount manual review. Registry match is not proof of enforcement."
+ $scope=if($w.Action -eq 'Audit'){'All policies'}else{$w.Profile}
+ $window.FindName('ResultSummary').Text="$scope | $($eligible.Count) eligible | $matches match target | $($eligible.Count-$matches) differ | $reviewCount manual review. Registry match is not proof of enforcement."
  $window.FindName('ResultPolicies').ItemsSource=@(foreach($row in $rows){
  $current=if($row.Exists){ConvertTo-Json -InputObject $row.Value -Compress -Depth 8}else{'Not configured'}
  $outcome=if($row.Review){'Manual review only'}elseif($row.Status -eq 'Policy configured (enforcement unverified)'){'Matches target; no change needed'}elseif($w.Action -eq 'PreviewPolicy'){'Would set target DWORD; no change made'}else{'Differs from target'}
@@ -224,8 +249,8 @@ function Invoke-ProfileAction([string]$Action,[bool]$Preview){
  $name=[string]$window.FindName('Profile').SelectedItem.Content
  $ids=@()
  if($name -eq 'Custom'){
- $ids=@($window.FindName('Policies').SelectedItems|Where-Object {!$_.Review}|ForEach-Object {$_.Id})
- if(!$ids.Count){throw 'Select eligible policy rows first.'}
+ $ids=@($catalog|Where-Object {!$_.Review -and $script:customIds.ContainsKey($_.Id)}|ForEach-Object {$_.Id})
+ if(!$ids.Count){throw 'Tick eligible policy checkboxes first.'}
  }
  if($Action -eq 'Apply'){
  $selected=@(Select-ControlPolicy -Policies $catalog -Profile $name -Feature $ids)

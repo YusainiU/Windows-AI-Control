@@ -255,3 +255,5 @@ Desktop results now distinguish eligible matches, differences and manual-review 
 HTML reports now use encoded tables, eligible-policy counts, separate component sections and print CSS. Open HTML report / Print opens the local report in the default browser; use its Print or Save as PDF function. JSON and text exports remain available. Restore point enumeration produces a structured inventory in Discovered components. Native testing remains pending.
 
 Desktop worker completion uses an explicit numeric completion file with native exit-code fallback, text output and suppressed progress records. Missing completion status is not treated as success. Audit all scans the entire catalogue; use Custom and Preview for selected policies. Native regression retest required.
+
+For Custom, tick the Select checkboxes beside eligible policies. The selection summary lists IDs and count; selections persist in memory across search, refresh and profile switches, until Clear selection or closing the app. Check and Preview use these IDs, not highlighted rows. Audit all scans the full catalogue. Native validation pending.

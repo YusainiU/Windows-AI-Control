@@ -122,3 +122,5 @@ foreach($control in @('PolicyDetails','Components','ComponentSummary')){if(!$gui
 if(!$main.Contains('restore-points.json') -or !$main.Contains('@media print')){throw 'Structured recovery or print report missing'}
 
 foreach($token in @('ExitFile','WaitForExit()','TryParse','OutputFormat','SilentlyContinue')){if(!$gui.Contains($token)){throw "Missing worker completion safeguard: $token"}}
+
+foreach($token in @('SelectionSummary','ClearSelection','customIds','Full system audit','CanChoose')){if(!$gui.Contains($token)){throw "Missing custom selection feature: $token"}}

@@ -32,7 +32,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBlock DockPanel.Dock="Bottom" Text="Choose Custom and tick eligible policies. Audit all ignores selection. Actual policy changes remain disabled." TextWrapping="Wrap" Margin="0,10,0,0"/>
 <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8"><TextBlock Name="SelectionSummary" TextWrapping="Wrap" FontWeight="SemiBold"/><Button Name="ClearSelection" Content="Clear selection" HorizontalAlignment="Left" Padding="8,4" Margin="0,4,0,0"/></StackPanel><DataGrid Name="Policies" AlternatingRowBackground="#F1F5F9" RowBackground="White" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#DCE3EB" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserAddRows="False" HeadersVisibility="Column">
 <DataGrid.Columns>
-<DataGridTemplateColumn Header="Select" Width="55"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox HorizontalAlignment="Center" IsChecked="{Binding Chosen, Mode=OneWay}" IsEnabled="{Binding CanChoose}" Tag="{Binding Id}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="Policy" Binding="{Binding Id}" Width="170"/>
+<DataGridTemplateColumn Header="Select" Width="55"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox HorizontalAlignment="Center" IsChecked="{Binding Chosen, Mode=OneWay}" IsEnabled="{Binding CanChoose}" Tag="{Binding Id}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="Policy" Binding="{Binding Id}" Width="150"/><DataGridTextColumn Header="Local ADMX evidence" Binding="{Binding Evidence}" Width="155"/>
 <DataGridTextColumn Header="Registry status" Binding="{Binding Status}" Width="150"/><DataGridTextColumn Header="Profile" Binding="{Binding Profile}" Width="110"/>
 <DataGridCheckBoxColumn Header="Audit only" Binding="{Binding Review}" Width="85"/>
 <DataGridTextColumn Header="Compatibility / limitations" Binding="{Binding Compatibility}" Width="*"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="ToolTip" Value="{Binding Compatibility}"/><Setter Property="Margin" Value="4,3"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
@@ -78,6 +78,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 $reader=New-Object System.Xml.XmlNodeReader $xaml
 $window=[Windows.Markup.XamlReader]::Load($reader)
 $script:customIds=@{}
+$script:localEvidence=@{}
 function Update-CustomSummary {
  $custom=[string]$window.FindName('Profile').SelectedItem.Content -eq 'Custom'
  $ids=@($catalog|Where-Object {$script:customIds.ContainsKey($_.Id) -and !$_.Review}|ForEach-Object {$_.Id})
@@ -99,7 +100,7 @@ function Refresh-PolicyGrid {
  $status=if($key.GetValueKind($p.Name).ToString() -eq 'DWord' -and $key.GetValue($p.Name) -eq $p.Value){'Matches target'}else{'Different value'}
  }
  }catch [System.Management.Automation.ItemNotFoundException]{}catch{$status='Read failed'}
- [pscustomobject]@{Id=$p.Id;Profile=$p.Profile;Review=$p.Review;Compatibility=$p.Compatibility;Status=$status;Chosen=$script:customIds.ContainsKey($p.Id);CanChoose=(!$p.Review -and [string]$window.FindName('Profile').SelectedItem.Content -eq 'Custom')}
+ [pscustomobject]@{Id=$p.Id;Profile=$p.Profile;Review=$p.Review;Compatibility=$p.Compatibility;Evidence=if($script:localEvidence.ContainsKey($p.Id)){$script:localEvidence[$p.Id]}else{'Not inspected'};Status=$status;Chosen=$script:customIds.ContainsKey($p.Id);CanChoose=(!$p.Review -and [string]$window.FindName('Profile').SelectedItem.Content -eq 'Custom')}
  })
  $window.FindName('Policies').ItemsSource=$rows
  Update-CustomSummary
@@ -112,6 +113,7 @@ $window.FindName('Policies').AddHandler([Windows.Controls.Primitives.ButtonBase]
  $id=[string]$box.Tag
  if(!@($catalog|Where-Object {$_.Id -eq $id -and !$_.Review}).Count){return}
  if($box.IsChecked){$script:customIds[$id]=$true}else{$script:customIds.Remove($id)}
+ if($box.DataContext -and $box.DataContext.Id -eq $id){$box.DataContext.Chosen=[bool]$box.IsChecked}
  Update-CustomSummary
 })
 $window.FindName('ClearSelection').Add_Click({$script:customIds.Clear();Refresh-PolicyGrid})
@@ -312,6 +314,9 @@ $window.FindName('ReportInventory').Add_Click({Invoke-UiSafe {
 }})
 $window.FindName('InspectAdmx').Add_Click({Invoke-UiSafe {
  $result=& (Join-Path $PSScriptRoot 'scripts/Inspect-Admx.ps1')
+ $script:localEvidence=@{}
+ foreach($row in $result.Policies){$script:localEvidence[$row.Id]=$row.Status}
+ Refresh-PolicyGrid
  $window.FindName('ReportInventoryText').Text=($result.Policies|Format-Table Id,Status -AutoSize|Out-String -Width 160)+[Environment]::NewLine+($result.Warnings -join [Environment]::NewLine)
 }})
 $window.FindName('CleanReports').Add_Click({Invoke-UiSafe {

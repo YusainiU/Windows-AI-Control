@@ -118,3 +118,5 @@ if(!$gui.Contains('Protected desktop preview') -or !$gui.Contains('StrokeStartLi
 foreach($control in @('ResultPolicies','ResultSummary','OpenResult')){if(!$gui.Contains('Name="'+$control+'"')){throw "Missing result control $control"}}
 
 foreach($control in @('PolicyDetails','Components','ComponentSummary')){if(!$gui.Contains('Name="'+$control+'"')){throw "Missing structured result control $control"}}
+
+if(!$main.Contains('restore-points.json') -or !$main.Contains('@media print')){throw 'Structured recovery or print report missing'}

@@ -41,8 +41,36 @@ function Export-Audit($a,$dir){
  foreach($section in @('Apps','Provisioned','Optional','Tasks','Warnings','ManualReview','PolicyDrift','NewOrUpdatedPackages')) { $lines+=@("",$section); $lines+=@($a.$section|Out-String -Width 180) }
  $lines|Set-Content (Join-Path $dir 'audit.txt') -Encoding UTF8
  Write-Host "Policies: $($a.Policies.Count); apps: $($a.Apps.Count); warnings: $($a.Warnings.Count)"
- $encoded=[System.Net.WebUtility]::HtmlEncode(($lines -join [Environment]::NewLine))
- "<!doctype html><html><meta charset='utf-8'><title>Windows AI audit</title><style>body{font:16px system-ui;margin:3rem;color:#17283b}pre{white-space:pre-wrap;background:#eef2f6;padding:1rem}</style><h1>Windows AI audit</h1><p>Policy configuration is not proof of enforcement.</p><pre>$encoded</pre></html>"|Set-Content (Join-Path $dir 'audit.html') -Encoding UTF8
+ $enc={param($v) [System.Net.WebUtility]::HtmlEncode([string]$v)}
+ $rows=@($a.Policies)
+ if($null -ne $a.SelectedPolicyIds){$rows=@($rows|Where-Object Id -in @($a.SelectedPolicyIds))}
+ $eligible=@($rows|Where-Object {!$_.Review})
+ $matches=@($eligible|Where-Object Status -eq 'Policy configured (enforcement unverified)').Count
+ $review=@($rows|Where-Object Review).Count
+ $title=if($a.ReportType -eq 'Preview'){'Policy change preview'}elseif($null -ne $a.SelectedPolicyIds){'Profile check'}else{'Windows configuration audit'}
+ $body=@("<h1>$title</h1><p>Windows AI Control | $(& $enc $a.Edition) | Build $(& $enc $a.Build)</p>","<p>Registry configuration is not proof of enforcement. Reports do not certify that AI features are disabled.</p>","<div class='metrics'><b>Eligible: $($eligible.Count)</b><b>Matching: $matches</b><b>Different: $($eligible.Count-$matches)</b><b>Manual review: $review</b></div>","<h2>Policy results</h2><table><thead><tr><th>Policy</th><th>Current</th><th>Target</th><th>Status</th></tr></thead><tbody>")
+ foreach($row in $rows){
+ $current=if($row.Exists){ConvertTo-Json -InputObject $row.Value -Compress -Depth 8}else{'Not configured'}
+ $class=if($row.Review){'review'}elseif($row.Status -eq 'Policy configured (enforcement unverified)'){'match'}else{'different'}
+ $status=if($row.Review){'Manual review only'}elseif($class -eq 'match'){'Matches target'}elseif($a.ReportType -eq 'Preview'){'Would set target DWORD; no change made'}else{'Differs from target'}
+ $body+="<tr><td>$(& $enc $row.Id)</td><td>$(& $enc $current)</td><td>$(& $enc $row.Target)</td><td class='$class'>$(& $enc $status)</td></tr>"
+ }
+ $body+='</tbody></table>'
+ foreach($section in @('Apps','Provisioned','Optional','Tasks','Warnings','ManualReview','PolicyDrift','NewOrUpdatedPackages')){
+ if($a.ReportType -eq 'Preview' -and $section -in @('Apps','Provisioned','Optional','Tasks')){continue}
+ $items=@($a.$section|Where-Object {$null -ne $_})
+ $body+="<h2>$section</h2>"
+ if(!$items.Count){$body+='<p>No entries reported.</p>';continue}
+ if($items[0] -is [string]){$body+='<ul>';foreach($item in $items){$body+="<li>$(& $enc $item)</li>"};$body+='</ul>';continue}
+ $columns=switch($section){'Apps'{@('Name','PackageFullName','NonRemovable')};'Provisioned'{@('DisplayName','PackageName')};'Optional'{@('FeatureName','State')};'Tasks'{@('TaskName','TaskPath','State')};'PolicyDrift'{@('Id','Value','Target','Status')};default{@($items[0].PSObject.Properties.Name)}}
+ $body+='<table><thead><tr>'
+ foreach($column in $columns){$body+="<th>$(& $enc $column)</th>"}
+ $body+='</tr></thead><tbody>'
+ foreach($item in $items){$body+='<tr>';foreach($column in $columns){$body+="<td>$(& $enc ($item.$column -join ', '))</td>"};$body+='</tr>'}
+ $body+='</tbody></table>'
+ }
+ $style='body{font:15px Segoe UI,Arial,sans-serif;margin:32px;color:#17283b}h1{color:#173b63}h2{margin-top:28px}table{border-collapse:collapse;width:100%;table-layout:auto}th,td{text-align:left;padding:9px;border-bottom:1px solid #dbe3eb;overflow-wrap:anywhere}th{background:#e8eef5}tr:nth-child(even){background:#f7f9fc}.metrics{display:flex;flex-wrap:wrap;gap:12px}.metrics b{padding:12px;background:#eef2f6}.match{color:#166534}.different{color:#92400e}.review{color:#475569}@media print{body{margin:0;font-size:10pt}thead{display:table-header-group}tr{break-inside:avoid}h2{break-after:avoid}}'
+ ("<!doctype html><html lang='en'><head><meta charset='utf-8'><title>$title</title><style>$style</style></head><body>"+($body -join [Environment]::NewLine)+"</body></html>")|Set-Content (Join-Path $dir 'audit.html') -Encoding UTF8
  Write-Host "Reports: $dir"
 }
 function Assert-Admin {if(!$admin){throw 'Run PowerShell as administrator.'}}
@@ -85,7 +113,7 @@ function Invoke-Action([string]$mode){
  if($mode -eq 'PreviewPolicy'){
  $selected=@(Select-ControlPolicy -Policies $policies -Profile $Profile -Feature $Feature)
  $rows=@($selected|ForEach-Object {Read-Policy $_})
- $a=[pscustomobject]@{Edition=$os.Caption;Build=$os.BuildNumber;Policies=$rows;Warnings=@('Preview only: no registry changes. Enforcement unverified. Recall snapshot deletion may be irreversible if later applied.');Apps=@();Provisioned=@();Optional=@();Tasks=@()}
+ $a=[pscustomobject]@{ReportType='Preview';Edition=$os.Caption;Build=$os.BuildNumber;Policies=$rows;Warnings=@('Preview only: no registry changes. Enforcement unverified. Recall snapshot deletion may be irreversible if later applied.');Apps=@();Provisioned=@();Optional=@();Tasks=@()}
  Export-Audit $a (New-RunDirectory)
  return
  }
@@ -102,7 +130,7 @@ function Invoke-Action([string]$mode){
  }
  switch($mode){
  'ProtectionStatus' {Assert-Admin; try{$points=@(Get-ControlRestorePoints); Write-Host "System Restore enumeration succeeded; $($points.Count) points found. This does not establish that protection is enabled or creation is available. Open System Protection to inspect drive settings."}catch{throw "System Restore enumeration failed: $_"}}
- 'ListRestorePoints' {Assert-Admin; Get-ControlRestorePoints | Select-Object SequenceNumber,Description,CreationTime | Format-Table -AutoSize | Out-Host}
+ 'ListRestorePoints' {Assert-Admin; $points=@(Get-ControlRestorePoints | Select-Object SequenceNumber,Description,CreationTime); $points | Format-Table -AutoSize | Out-Host; if($PSCmdlet.ShouldProcess($OutputDirectory,'Export restore point inventory')){Save-Json ([pscustomobject]@{Points=$points}) (Join-Path (New-RunDirectory) 'restore-points.json')}}
  'NewRestorePoint' {Assert-Admin; if($PSCmdlet.ShouldProcess('Windows System Restore','Create verified restore point')){$dir=New-RunDirectory; New-ControlRestorePoint -Directory $dir; Write-Host "Restore point record: $dir\restore-point.json"}}
  'DeleteRestorePoint' {Assert-Admin; if(!$RestorePointRecord){throw 'Specify -RestorePointRecord'}; if($PSCmdlet.ShouldProcess($RestorePointRecord,'Delete matching application restore point')){if((Read-Host 'Type DELETE to remove this recovery option') -ceq 'DELETE'){Remove-ControlRestorePoint -RecordPath $RestorePointRecord}}}
  'OpenSystemRestore' {Assert-Admin; if($PSCmdlet.ShouldProcess('Windows System Restore','Open native recovery wizard')){Start-Process (Join-Path $env:SystemRoot 'System32\rstrui.exe')}}

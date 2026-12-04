@@ -280,3 +280,7 @@ $result | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\admx-evidence.
 ```
 
 Optional -TemplateDirectory points to a separately obtained template folder (e.g. Edge). The inspector reads XML with DTD and external resolution disabled. It compares scope, key, value name and explicit decimal candidates; it does not interpret every ADMX construct, establish policy semantics, or certify enforcement. Missing templates are not evidence of unsupported policies. No registry or Group Policy writes. See https://learn.microsoft.com/en-us/windows/client-management/understanding-admx-backed-policies.
+
+### Report cleanup
+
+Use Reports and monitoring > Clean reports older than 30 days in the standard-user desktop. CLI: ` .\scripts\Clean-Reports.ps1 -Preview ` lists candidates; ` .\scripts\Clean-Reports.ps1 -OlderThanDays 30 -WhatIf ` previews deletion; omit WhatIf to request confirmation. Only GUID-named ordinary audit folders under the default report root (including desktop GUID containers) with exclusively audit.json/html/txt files older than the cutoff qualify. Backups, recovery records, unknown files, links and nested folders are excluded. Empty desktop containers are retained. Deletion is permanent; no scheduled cleanup. Do not run elevated or concurrently with other report operations.

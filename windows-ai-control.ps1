@@ -75,6 +75,7 @@ function Export-Audit($a,$dir){
 }
 function Assert-Admin {if(!$admin){throw 'Run PowerShell as administrator.'}}
 function Save-Baseline($selected,[switch]$RequireRestorePoint,[string]$RollbackRecord){
+ if(($RequireRestorePoint -or $CreateRestorePoint) -and !$RollbackRecord -and !$AllowExperimentalChanges){throw 'Restore point creation requires -AllowExperimentalChanges.'}
  $dir=New-RunDirectory
  $a=Get-Audit; Export-Audit $a $dir
  Save-Json $a (Join-Path $dir 'before.json')

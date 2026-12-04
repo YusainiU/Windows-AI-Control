@@ -267,3 +267,16 @@ Installer lifecycle scripts reject reparse points in existing source and LOCALAP
 ### Standard-user desktop preview
 
 The default desktop shortcut no longer requests administrator elevation. Audit covers all catalogue entries but app inventory is current-user only and provisioning/optional features are skipped, with explicit audit warnings. Recovery enumeration, backup, rollback preview and native recovery wizard buttons are disabled in standard-user sessions. System Protection can still open the native Windows UI. For development-only elevated inspection use a reviewed checkout in an explicitly elevated Windows PowerShell 5.1 session; do not elevate a user-writable installed copy. No privileged helper is provided yet. All mutation gates remain in place.
+
+### Local ADMX evidence inspection
+
+Run from native Windows PowerShell, without elevation:
+
+```powershell
+$result = .\scripts\Inspect-Admx.ps1
+$result.Policies | Format-Table Id,Status -AutoSize
+$result.Warnings
+$result | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 .\admx-evidence.json
+```
+
+Optional -TemplateDirectory points to a separately obtained template folder (e.g. Edge). The inspector reads XML with DTD and external resolution disabled. It compares scope, key, value name and explicit decimal candidates; it does not interpret every ADMX construct, establish policy semantics, or certify enforcement. Missing templates are not evidence of unsupported policies. No registry or Group Policy writes. See https://learn.microsoft.com/en-us/windows/client-management/understanding-admx-backed-policies.

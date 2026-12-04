@@ -24,7 +24,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
 <TextBlock Text="Profile:" VerticalAlignment="Center" Margin="0,0,8,0"/>
 <ComboBox Name="Profile" Width="145" SelectedIndex="0" Margin="0,0,10,0"><ComboBoxItem Content="Recommended"/><ComboBoxItem Content="Maximum"/><ComboBoxItem Content="Privacy"/><ComboBoxItem Content="Custom"/></ComboBox>
-<TextBox Name="Search" Width="140" Margin="3" ToolTip="Filter policy names or profiles"/><Button Name="Refresh" Content="Refresh" Padding="10,7" Margin="3"/><Button Name="Audit" Content="Audit" Padding="14,7" Margin="3"/>
+<TextBox Name="Search" Width="140" Margin="3" ToolTip="Filter policy names or profiles"/><Button Name="Refresh" Content="Refresh" Padding="10,7" Margin="3"/><Button Name="Audit" Content="Audit all" ToolTip="Scan all policies and components, regardless of selected rows" Padding="14,7" Margin="3"/>
 <Button Name="Check" Content="Check profile" Padding="14,7" Margin="3"/>
 <Button Name="Preview" Content="Preview changes" Padding="14,7" Margin="3"/>
 <Button Name="Apply" Content="Apply changes" Padding="14,7" Margin="3"/>
@@ -107,8 +107,8 @@ function Show-StructuredResult($w,$output,$errors){
  $window.FindName('ResultWarnings').Text=''
  $script:resultHtml=$null
  $window.FindName('OpenResult').IsEnabled=$false
- $window.FindName('ResultSummary').Text=if($w.Process.ExitCode -eq 0){"Operation completed. See Diagnostics for detailed output."}else{"Operation failed (exit $($w.Process.ExitCode)). See Diagnostics."}
- if($w.Process.ExitCode -ne 0){return}
+ $window.FindName('ResultSummary').Text=if($w.ExitCode -eq 0){"Operation completed. See Diagnostics for detailed output."}else{"Operation failed (exit $($w.ExitCode)). See Diagnostics."}
+ if($w.ExitCode -ne 0){return}
  if(!$w.ReportRoot){$window.FindName('ResultSummary').Text=(@($output,$errors) -join [Environment]::NewLine);return}
  if($w.Action -eq 'ListRestorePoints'){
  $files=@(Get-ChildItem -LiteralPath $w.ReportRoot -Filter restore-points.json -Recurse -File -ErrorAction SilentlyContinue)
@@ -158,14 +158,26 @@ $timer.Add_Tick({
  $timer.Stop()
  $w=$script:worker
  try{
+ $w.Process.WaitForExit()
+ $w.Process.Refresh()
+ # Start-Process may not retain a usable process handle after exit.
+ $exitText=Get-Content -LiteralPath $w.ExitFile -Raw -ErrorAction SilentlyContinue
+ $exitNumber=0
+ if([int]::TryParse(([string]$exitText).Trim(),[ref]$exitNumber) -and $exitNumber -in @(0,1)){
+ $w.ExitCode=$exitNumber
+ }else{
+ $nativeExit=$w.Process.ExitCode
+ if($null -eq $nativeExit){throw 'Worker ended without a completion code. Inspect the report directory and Diagnostics.'}
+ $w.ExitCode=$nativeExit
+ }
  $output=Get-Content -LiteralPath $w.Out -Raw -ErrorAction SilentlyContinue
  $errors=Get-Content -LiteralPath $w.Err -Raw -ErrorAction SilentlyContinue
- $window.FindName('Results').Text=(@("Exit code: $($w.Process.ExitCode)",$output,$errors) -join [Environment]::NewLine)
- $window.FindName('Status').Text="Operation finished (exit $($w.Process.ExitCode)). Review results; registry match is not enforcement."
+ $window.FindName('Results').Text=(@("Exit code: $($w.ExitCode)",$output,$errors) -join [Environment]::NewLine)
+ $window.FindName('Status').Text="Operation finished (exit $($w.ExitCode)). Review results; registry match is not enforcement."
  Show-StructuredResult $w $output $errors
  Refresh-PolicyGrid
  }catch{$window.FindName('ResultSummary').Text=$_.Exception.Message}finally{
- Remove-Item -LiteralPath $w.Out,$w.Err -Force -ErrorAction SilentlyContinue
+ Remove-Item -LiteralPath $w.Out,$w.Err,$w.ExitFile -Force -ErrorAction SilentlyContinue
  $script:worker=$null
  $window.FindName('Progress').IsIndeterminate=$false
  $window.FindName('Tabs').IsEnabled=$true
@@ -187,13 +199,15 @@ function Invoke-DesktopEngine {
  if($File){$parameter=if($Action -eq 'DeleteRestorePoint'){' -RestorePointRecord '}else{' -Backup '};$command+=$parameter+(& $quote $File)}
  if($Preview){$command+=' -WhatIf'}
  if($Reuse){$command+=' -ConfirmRollbackReuse'}
- $command='try { '+$command+'; exit 0 } catch { Write-Error $_; exit 1 }'
+ $exitFile=[IO.Path]::GetTempFileName()
+ $exitLiteral=& $quote $exitFile
+ $command='$ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"; try { '+$command+'; Set-Content -LiteralPath '+$exitLiteral+' -Value 0 -Encoding ASCII; exit 0 } catch { Set-Content -LiteralPath '+$exitLiteral+' -Value 1 -Encoding ASCII; Write-Error $_ -ErrorAction Continue; exit 1 }'
  $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
  $out=[IO.Path]::GetTempFileName()
  $err=[IO.Path]::GetTempFileName()
  try {
- $process=Start-Process -FilePath $exe -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$encoded) -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
- $script:worker=@{Process=$process;Out=$out;Err=$err;Action=$Action;Profile=$ProfileName;ReportRoot=$reportRoot}
+ $process=Start-Process -FilePath $exe -ArgumentList @('-NoProfile','-NonInteractive','-OutputFormat','Text','-EncodedCommand',$encoded) -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+ $script:worker=@{Process=$process;Out=$out;Err=$err;ExitFile=$exitFile;Action=$Action;Profile=$ProfileName;ReportRoot=$reportRoot}
  $window.FindName('Tabs').SelectedIndex=3
  $window.FindName('Tabs').IsEnabled=$false
  $window.FindName('Results').Text="Running $Action..."
@@ -204,7 +218,7 @@ function Invoke-DesktopEngine {
  $window.FindName('Progress').IsIndeterminate=$true
  $window.FindName('Status').Text="Running $Action. Please wait."
  $timer.Start()
- }catch{Remove-Item -LiteralPath $out,$err -Force -ErrorAction SilentlyContinue;throw}
+ }catch{Remove-Item -LiteralPath $out,$err,$exitFile -Force -ErrorAction SilentlyContinue;throw}
 }
 function Invoke-ProfileAction([string]$Action,[bool]$Preview){
  $name=[string]$window.FindName('Profile').SelectedItem.Content

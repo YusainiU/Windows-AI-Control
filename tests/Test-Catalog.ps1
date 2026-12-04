@@ -120,3 +120,5 @@ foreach($control in @('ResultPolicies','ResultSummary','OpenResult')){if(!$gui.C
 foreach($control in @('PolicyDetails','Components','ComponentSummary')){if(!$gui.Contains('Name="'+$control+'"')){throw "Missing structured result control $control"}}
 
 if(!$main.Contains('restore-points.json') -or !$main.Contains('@media print')){throw 'Structured recovery or print report missing'}
+
+foreach($token in @('ExitFile','WaitForExit()','TryParse','OutputFormat','SilentlyContinue')){if(!$gui.Contains($token)){throw "Missing worker completion safeguard: $token"}}

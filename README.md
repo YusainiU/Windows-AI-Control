@@ -257,3 +257,7 @@ HTML reports now use encoded tables, eligible-policy counts, separate component 
 Desktop worker completion uses an explicit numeric completion file with native exit-code fallback, text output and suppressed progress records. Missing completion status is not treated as success. Audit all scans the entire catalogue; use Custom and Preview for selected policies. Native regression retest required.
 
 For Custom, tick the Select checkboxes beside eligible policies. The selection summary lists IDs and count; selections persist in memory across search, refresh and profile switches, until Clear selection or closing the app. Check and Preview use these IDs, not highlighted rows. Audit all scans the full catalogue. Native validation pending.
+
+## Protected beta security boundary
+
+Actual CLI policy changes, app removal, registry restoration and restore point creation/deletion now require explicit `-AllowExperimentalChanges`; this is an opt-in safety gate, not a security sandbox. Do not use it on a primary PC. WhatIf and read-only reports remain available. Registry backups created by Backup now include eligible policies only; older backups containing manual-review entries can be previewed but cannot be restored as-is. The native System Restore wizard remains an external Windows tool. Elevated execution trusts the reviewed local checkout and its catalogue; do not run untrusted or modified copies. HKCU refers to the executing account, including when alternate administrator credentials are used.

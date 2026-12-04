@@ -124,3 +124,5 @@ if(!$main.Contains('restore-points.json') -or !$main.Contains('@media print')){t
 foreach($token in @('ExitFile','WaitForExit()','TryParse','OutputFormat','SilentlyContinue')){if(!$gui.Contains($token)){throw "Missing worker completion safeguard: $token"}}
 
 foreach($token in @('SelectionSummary','ClearSelection','customIds','Full system audit','CanChoose')){if(!$gui.Contains($token)){throw "Missing custom selection feature: $token"}}
+
+if(!$main.Contains('AllowExperimentalChanges') -or !$main.Contains('Restoration of manual-review policy')){throw 'Protected CLI mutation gate missing'}

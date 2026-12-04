@@ -116,3 +116,5 @@ foreach($control in @('Apply','ExecuteRestore','CreatePoint','DeletePoint')){if(
 if(!$gui.Contains('Protected desktop preview') -or !$gui.Contains('StrokeStartLineCap')){throw 'Desktop branding missing'}
 
 foreach($control in @('ResultPolicies','ResultSummary','OpenResult')){if(!$gui.Contains('Name="'+$control+'"')){throw "Missing result control $control"}}
+
+foreach($control in @('PolicyDetails','Components','ComponentSummary')){if(!$gui.Contains('Name="'+$control+'"')){throw "Missing structured result control $control"}}

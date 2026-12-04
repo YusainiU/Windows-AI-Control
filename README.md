@@ -249,3 +249,5 @@ Use a separate native Windows checkout (not a WSL UNC path). In the reviewed fea
 ### Structured desktop results
 
 `-Action PreviewPolicy` creates a read-only report of selected eligible policies, including those already matching. No policy mutation is performed. Desktop Audit, Check, Preview and Backup use isolated report directories; the Summary tab shows structured policy rows, while Diagnostics retains engine output. Open HTML report opens the report associated with the current operation. Recovery operations without structured reports retain textual summaries. Native desktop validation of this update is pending.
+
+Desktop results now distinguish eligible matches, differences and manual-review entries, show colour-coded status and selected-policy registry details, and expose discovered apps, provisioned packages, optional features and tasks in a separate table. Preview does not scan components. Descriptions are candidate policy labels, not verified enforcement claims.

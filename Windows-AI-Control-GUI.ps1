@@ -66,7 +66,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBlock Text="Monitoring is read-only and runs daily at 09:00 while signed in. Use a native Windows installation." TextWrapping="Wrap" Margin="0,12,0,0"/>
 </StackPanel>
 </TabItem>
-<TabItem Header="Operation results"><DockPanel Margin="12"><ProgressBar Name="Progress" DockPanel.Dock="Top" Height="8" IsIndeterminate="False" Margin="0,0,0,10"/><TabControl><TabItem Header="Summary"><DockPanel><StackPanel DockPanel.Dock="Top" Margin="8"><TextBlock Name="ResultTitle" FontSize="23" FontWeight="SemiBold" Text="No operation yet"/><TextBlock Name="ResultSummary" TextWrapping="Wrap" Margin="0,8,0,8"/><Button Name="OpenResult" Content="Open HTML report" HorizontalAlignment="Left" Padding="12,6" IsEnabled="False"/></StackPanel><TextBlock Name="ResultWarnings" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="8"/><DataGrid Name="ResultPolicies" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="Policy" Binding="{Binding Id}" Width="150"/><DataGridTextColumn Header="Current value" Binding="{Binding Current}" Width="100"/><DataGridTextColumn Header="Target" Binding="{Binding Target}" Width="70"/><DataGridTextColumn Header="Status / proposed action" Binding="{Binding Outcome}" Width="*"/><DataGridTextColumn Header="Registry value name" Binding="{Binding Name}" Width="180"/></DataGrid.Columns></DataGrid></DockPanel></TabItem><TabItem Header="Diagnostics"><TextBox Name="Results" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" AcceptsReturn="True"/></TabItem></TabControl></DockPanel></TabItem><TabItem Header="About"><StackPanel Margin="20"><TextBlock Text="Windows AI Control" FontSize="26" FontWeight="SemiBold"/><TextBlock Text="0.1.0-beta.1 development preview | GPL-3.0" Margin="0,8,0,0"/><TextBlock Text="Independent open-source Windows policy utility. Registry configuration is not proof of enforcement. Native recovery and destructive operations remain unvalidated." TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel></TabItem></TabControl>
+<TabItem Header="Operation results"><DockPanel Margin="12"><ProgressBar Name="Progress" DockPanel.Dock="Top" Height="8" IsIndeterminate="False" Margin="0,0,0,10"/><TabControl><TabItem Header="Summary"><DockPanel><StackPanel DockPanel.Dock="Top" Margin="8"><TextBlock Name="ResultTitle" FontSize="23" FontWeight="SemiBold" Text="No operation yet"/><TextBlock Name="ResultSummary" TextWrapping="Wrap" Margin="0,8,0,8"/><Button Name="OpenResult" Content="Open HTML report" HorizontalAlignment="Left" Padding="12,6" IsEnabled="False"/></StackPanel><TextBlock Name="ResultWarnings" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="8"/><DockPanel><Expander DockPanel.Dock="Bottom" Header="Selected policy details" IsExpanded="True" Margin="4"><TextBox Name="PolicyDetails" IsReadOnly="True" TextWrapping="Wrap" Height="105" VerticalScrollBarVisibility="Auto"/></Expander><DataGrid Name="ResultPolicies" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="Policy" Binding="{Binding Id}" Width="150"/><DataGridTextColumn Header="Current value" Binding="{Binding Current}" Width="100"/><DataGridTextColumn Header="Target" Binding="{Binding Target}" Width="70"/><DataGridTextColumn Header="Status / proposed action" Binding="{Binding Outcome}" Width="*"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#334155"/><Style.Triggers><DataTrigger Binding="{Binding Category}" Value="Match"><Setter Property="Foreground" Value="#166534"/></DataTrigger><DataTrigger Binding="{Binding Category}" Value="Different"><Setter Property="Foreground" Value="#92400E"/></DataTrigger></Style.Triggers></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn><DataGridTextColumn Header="Registry value name" Binding="{Binding Name}" Width="180"/></DataGrid.Columns></DataGrid></DockPanel></DockPanel></TabItem><TabItem Header="Discovered components"><DockPanel Margin="8"><TextBlock Name="ComponentSummary" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"/><DataGrid Name="Components" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="145"/><DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/><DataGridTextColumn Header="Details / state" Binding="{Binding Detail}" Width="2*"/></DataGrid.Columns></DataGrid></DockPanel></TabItem><TabItem Header="Diagnostics"><TextBox Name="Results" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" AcceptsReturn="True"/></TabItem></TabControl></DockPanel></TabItem><TabItem Header="About"><StackPanel Margin="20"><TextBlock Text="Windows AI Control" FontSize="26" FontWeight="SemiBold"/><TextBlock Text="0.1.0-beta.1 development preview | GPL-3.0" Margin="0,8,0,0"/><TextBlock Text="Independent open-source Windows policy utility. Registry configuration is not proof of enforcement. Native recovery and destructive operations remain unvalidated." TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel></TabItem></TabControl>
 </DockPanel>
 </Window>
 '@
@@ -94,7 +94,14 @@ $script:resultHtml=$null
 $window.FindName('OpenResult').Add_Click({
  if($script:resultHtml -and (Test-Path -LiteralPath $script:resultHtml -PathType Leaf)){Start-Process -FilePath $script:resultHtml}
 })
+$window.FindName('ResultPolicies').Add_SelectionChanged({
+ $row=$window.FindName('ResultPolicies').SelectedItem
+ $window.FindName('PolicyDetails').Text=if($row){@($row.Description,"Registry: $($row.Path)","Value name: $($row.Name)","Compatibility: $($row.Compatibility)","Reference: $($row.Source)") -join [Environment]::NewLine}else{'Select a policy to inspect its details.'}
+})
 function Show-StructuredResult($w,$output,$errors){
+ $window.FindName('Components').ItemsSource=$null
+ $window.FindName('ComponentSummary').Text='No component inventory for this operation.'
+ $window.FindName('PolicyDetails').Text='Select a policy to inspect its details.'
  $window.FindName('ResultTitle').Text=$w.Action
  $window.FindName('ResultPolicies').ItemsSource=$null
  $window.FindName('ResultWarnings').Text=''
@@ -108,13 +115,28 @@ function Show-StructuredResult($w,$output,$errors){
  $a=Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
  $rows=@($a.Policies)
  if($w.Action -eq 'Check'){$rows=@($rows|Where-Object Id -in @($a.SelectedPolicyIds))}
- $matches=@($rows|Where-Object Status -eq 'Policy configured (enforcement unverified)').Count
- $window.FindName('ResultSummary').Text="$($w.Profile) | $($rows.Count) policies | $matches match target | $($rows.Count-$matches) differ. Registry match is not proof of enforcement."
+ $eligible=@($rows|Where-Object {!$_.Review})
+ $matches=@($eligible|Where-Object Status -eq 'Policy configured (enforcement unverified)').Count
+ $reviewCount=@($rows|Where-Object Review).Count
+ $window.FindName('ResultSummary').Text="$($w.Profile) | $($eligible.Count) eligible | $matches match target | $($eligible.Count-$matches) differ | $reviewCount manual review. Registry match is not proof of enforcement."
  $window.FindName('ResultPolicies').ItemsSource=@(foreach($row in $rows){
  $current=if($row.Exists){ConvertTo-Json -InputObject $row.Value -Compress -Depth 8}else{'Not configured'}
  $outcome=if($row.Review){'Manual review only'}elseif($row.Status -eq 'Policy configured (enforcement unverified)'){'Matches target; no change needed'}elseif($w.Action -eq 'PreviewPolicy'){'Would set target DWORD; no change made'}else{'Differs from target'}
- [pscustomobject]@{Id=$row.Id;Current=$current;Target=$row.Target;Outcome=$outcome;Name=$row.Name}
+ $category=if($row.Review){'Review'}elseif($row.Status -eq 'Policy configured (enforcement unverified)'){'Match'}else{'Different'}
+ $description=($row.Id -creplace '([a-z0-9])([A-Z])','$1 $2')
+ if($row.Id -eq 'AdvertisingId'){$description='Candidate restriction on the Windows advertising identifier used for personalised advertising.'}
+ [pscustomobject]@{Id=$row.Id;Current=$current;Target=$row.Target;Outcome=$outcome;Name=$row.Name;Category=$category;Description=$description;Path=$row.Path;Compatibility=$row.Compatibility;Source=$row.Source}
  })
+ if($w.Action -ne 'PreviewPolicy'){
+ $components=@(
+ foreach($item in $a.Apps){if($item){[pscustomobject]@{Category='Installed app';Name=$item.Name;Detail=$item.PackageFullName}}}
+ foreach($item in $a.Provisioned){if($item){[pscustomobject]@{Category='Provisioned app';Name=$item.DisplayName;Detail=$item.PackageName}}}
+ foreach($item in $a.Optional){if($item){[pscustomobject]@{Category='Optional feature';Name=$item.FeatureName;Detail=$item.State}}}
+ foreach($item in $a.Tasks){if($item){[pscustomobject]@{Category='Scheduled task';Name=$item.TaskName;Detail="$($item.State) | $($item.TaskPath)"}}}
+ )
+ $window.FindName('Components').ItemsSource=$components
+ $window.FindName('ComponentSummary').Text="$($components.Count) discovered entries. Detection is not proof of AI use; scan warnings may indicate incomplete coverage."
+ }
  $window.FindName('ResultWarnings').Text=(@($a.Warnings) -join ' | ')
  $html=Join-Path $files[0].DirectoryName 'audit.html'
  if(Test-Path -LiteralPath $html -PathType Leaf){$script:resultHtml=$html;$window.FindName('OpenResult').IsEnabled=$true}

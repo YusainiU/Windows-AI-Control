@@ -43,3 +43,21 @@ The following six catalogue entries were compared directly with Microsoft Learn.
 | EdgeAIAPIs | BuiltInAIAPIsEnabled=0 | [Edge](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/builtinaiapisenabled), mandatory Edge key and REG_DWORD match; Edge 138+, personal Microsoft account profiles excluded |
 
 Paint policies list builds 22621.4870 and 26100.3360 onward on supported editions. Windows CSP integer semantics do not independently establish native registry type; ADMX inspection remains pending. Total direct documentary comparisons: 13/28. No runtime enforcement or Home support established; no eligibility changes.
+
+## Evidence batch 3 — 2026-12-04
+
+Directly inspected Microsoft Learn pages in this batch:
+
+| ID | Result | Evidence |
+|---|---|---|
+| LegacyCopilot | Key, name and target match; deprecated, excludes new Copilot | [WindowsAI](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai#turnoffwindowscopilot) |
+| SettingsAgent | Key, name and target match; Insider only, Pro excluded; retain review | [WindowsAI](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai#disablesettingsagent) |
+| ActivityPublishing | Machine System key, name and zero target match | [Privacy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy#publishuseractivities) |
+| VoiceAboveLock | Machine AppPrivacy key and CSP target 2 match; exact ADMX element registry value pending | [Privacy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy#letappsactivatewithvoiceabovelock) |
+| AccountInfo | Machine AppPrivacy key and CSP target 2 match; exact ADMX element registry value pending; app exceptions override default | [Privacy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy#letappsaccessaccountinfo) |
+| ConsumerFeatures | Machine CloudContent key and name match; inverse CSP polarity, inspect ADMX enabled value; retain review | [Experience](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience#allowwindowsconsumerfeatures) |
+| TailoredExperiences | User CloudContent key and name match; inverse CSP polarity, inspect ADMX enabled value; retain review | [Experience](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-experience#allowtailoredexperienceswithdiagnosticdata) |
+| CloudSearch | Machine key and CSP target 0 match; exact ADMX element registry value pending; retain review | [Search](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search#allowcloudsearch) |
+| EdgeCopilot | Source inaccessible in this review; retain audit-only, no new verification | Existing catalogue source |
+
+Three additional key/name/target matches, five partial comparisons, one inaccessible source. Cumulative recorded matches 16/28 (including earlier batches), five partial, seven unresolved. Native registry types and runtime enforcement remain separate gates. No mutation eligibility changes.

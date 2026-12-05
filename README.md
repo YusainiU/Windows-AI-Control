@@ -290,3 +290,7 @@ The desktop now offers retention choices of 7, 14, 30, 90 or 365 days, a cleanup
 ### Essential service compatibility
 
 Windows AI Control does not target Office authentication, activation or licensing. A user reported Office sign-in restored after correcting SignInOptions=3; the originating application was not established. The read-only Check Office sign-in button (or scripts/Check-OfficeSignIn.ps1) inspects common Office 15/16 user and machine policy/preferences locations. It is not a comprehensive authentication diagnosis, does not determine effective policy precedence and does not change settings. Managed restrictions should be reviewed with the administrator. The catalogue now requires exact approved path/name/target triples; additions require a code review. This does not guarantee that approved policies have no indirect compatibility effects.
+
+### System compatibility
+
+The System compatibility tab and `scripts/Check-SystemCompatibility.ps1` provide read-only observations of Office sign-in settings, Microsoft account restrictions, authentication/licensing/update/security services, firewall profiles, Defender real-time protection and WSL service presence. Stopped or missing optional services are not proof of failure. No sign-in attempts, license verification, network tests or repairs are performed. Standard-user queries may be unavailable. The checks are synchronous and may temporarily delay the desktop.

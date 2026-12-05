@@ -126,10 +126,14 @@ if(!$main.Contains('restore-points.json') -or !$main.Contains('@media print')){t
 
 foreach($token in @('ExitFile','WaitForExit()','TryParse','OutputFormat','SilentlyContinue')){if(!$gui.Contains($token)){throw "Missing worker completion safeguard: $token"}}
 
-foreach($token in @('SelectionSummary','ClearSelection','customIds','Full system audit','CanChoose')){if(!$gui.Contains($token)){throw "Missing custom selection feature: $token"}}
+foreach($token in @('SelectionSummary','ClearSelection','customIds','AI and privacy scan','CanChoose')){if(!$gui.Contains($token)){throw "Missing custom selection feature: $token"}}
 
 if(!$main.Contains('AllowExperimentalChanges') -or !$main.Contains('Restoration of manual-review policy')){throw 'Protected CLI mutation gate missing'}
 
 $launcher=Get-Content -LiteralPath (Join-Path $root 'Launch-GUI.cmd') -Raw
 if($launcher -match '(?i)-Verb\s+RunAs' -or $gui.Contains('#Requires -RunAsAdministrator')){throw 'Default desktop launch must not request elevation'}
 if(!$gui.Contains('Standard-user beta (limited audit)')){throw 'Limited audit mode label missing'}
+
+foreach($policy in $p){if(!$gui.Contains("  "+$policy.Id+"='")){throw "Missing friendly name: $($policy.Id)"}}
+foreach($name in @('HomeScan','AdvancedMode','AdvancedPolicies','AdvancedRecovery','AdvancedReports','AdvancedHealth')){if(!$gui.Contains('Name="'+$name+'"')){throw "Missing beginner navigation: $name"}}
+Write-Host 'Beginner navigation and friendly policy name checks passed'

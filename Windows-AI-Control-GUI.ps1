@@ -41,7 +41,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBlock DockPanel.Dock="Bottom" Text="Choose Custom and tick eligible policies. Audit all ignores selection. Actual policy changes remain disabled." TextWrapping="Wrap" Margin="0,10,0,0"/>
 <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8"><TextBlock Name="SelectionSummary" TextWrapping="Wrap" FontWeight="SemiBold"/><Button Name="ClearSelection" Content="Clear selection" HorizontalAlignment="Left" Padding="8,4" Margin="0,4,0,0"/></StackPanel><DataGrid Name="Policies" AlternatingRowBackground="#F1F5F9" RowBackground="White" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#DCE3EB" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" CanUserAddRows="False" HeadersVisibility="Column">
 <DataGrid.Columns>
-<DataGridTemplateColumn Header="Select" Width="55"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox HorizontalAlignment="Center" IsChecked="{Binding Chosen, Mode=OneWay}" IsEnabled="{Binding CanChoose}" Tag="{Binding Id}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="Policy" Binding="{Binding Id}" Width="150"/><DataGridTextColumn Header="Local ADMX evidence" Binding="{Binding Evidence}" Width="155"/>
+<DataGridTemplateColumn Header="Select" Width="55"><DataGridTemplateColumn.CellTemplate><DataTemplate><CheckBox HorizontalAlignment="Center" IsChecked="{Binding Chosen, Mode=OneWay}" IsEnabled="{Binding CanChoose}" Tag="{Binding Id}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="Setting" Binding="{Binding FriendlyName}" Width="190"/><DataGridTextColumn Header="Local ADMX evidence" Binding="{Binding Evidence}" Width="155"/>
 <DataGridTextColumn Header="Registry status" Binding="{Binding Status}" Width="150"/><DataGridTextColumn Header="Profile" Binding="{Binding Profile}" Width="110"/>
 <DataGridCheckBoxColumn Header="Audit only" Binding="{Binding Review}" Width="85"/>
 <DataGridTextColumn Header="Compatibility / limitations" Binding="{Binding Compatibility}" Width="*"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="ToolTip" Value="{Binding Compatibility}"/><Setter Property="Margin" Value="4,3"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
@@ -80,7 +80,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBlock Text="Monitoring is read-only and runs daily at 09:00 while signed in. Use a native Windows installation." TextWrapping="Wrap" Margin="0,12,0,0"/>
 </StackPanel>
 </TabItem>
-<TabItem Header="Operation results"><DockPanel Margin="12"><ProgressBar Name="Progress" DockPanel.Dock="Top" Height="8" IsIndeterminate="False" Margin="0,0,0,10"/><TabControl><TabItem Header="Summary"><DockPanel><StackPanel DockPanel.Dock="Top" Margin="8"><TextBlock Name="ResultTitle" FontSize="23" FontWeight="SemiBold" Text="No operation yet"/><TextBlock Name="ResultSummary" TextWrapping="Wrap" Margin="0,8,0,8"/><Button Name="OpenResult" Content="Open HTML report / Print" HorizontalAlignment="Left" Padding="12,6" IsEnabled="False"/></StackPanel><TextBlock Name="ResultWarnings" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="8"/><DockPanel><Expander DockPanel.Dock="Bottom" Header="Selected policy details" IsExpanded="True" Margin="4"><TextBox Name="PolicyDetails" IsReadOnly="True" TextWrapping="Wrap" Height="105" VerticalScrollBarVisibility="Auto"/></Expander><DataGrid Name="ResultPolicies" AlternatingRowBackground="#F1F5F9" RowBackground="White" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#DCE3EB" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="Policy" Binding="{Binding Id}" Width="150"/><DataGridTextColumn Header="Current value" Binding="{Binding Current}" Width="100"/><DataGridTextColumn Header="Target" Binding="{Binding Target}" Width="70"/><DataGridTextColumn Header="Status / proposed action" Binding="{Binding Outcome}" Width="*"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#334155"/><Style.Triggers><DataTrigger Binding="{Binding Category}" Value="Match"><Setter Property="Foreground" Value="#166534"/></DataTrigger><DataTrigger Binding="{Binding Category}" Value="Different"><Setter Property="Foreground" Value="#92400E"/></DataTrigger></Style.Triggers></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn><DataGridTextColumn Header="Registry value name" Binding="{Binding Name}" Width="180"/></DataGrid.Columns></DataGrid></DockPanel></DockPanel></TabItem><TabItem Header="Discovered components"><DockPanel Margin="8"><TextBlock Name="ComponentSummary" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"/><DataGrid Name="Components" AlternatingRowBackground="#F1F5F9" RowBackground="White" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#DCE3EB" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="145"/><DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/><DataGridTextColumn Header="Details / state" Binding="{Binding Detail}" Width="2*"/></DataGrid.Columns></DataGrid></DockPanel></TabItem><TabItem Header="Diagnostics"><TextBox Name="Results" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" AcceptsReturn="True"/></TabItem></TabControl></DockPanel></TabItem><TabItem Header="System compatibility" Name="AdvancedHealth"><DockPanel Margin="16"><StackPanel DockPanel.Dock="Top"><TextBlock Text="Essential Windows functionality" FontSize="22" FontWeight="SemiBold"/><TextBlock Text="Read-only observations. Stopped services may be normal. These checks do not prove authentication, activation or application functionality." TextWrapping="Wrap" Margin="0,8"/><WrapPanel><Button Name="RunCompatibility" Content="Run compatibility checks" Padding="14,9" Margin="4"/><Button Name="SaveCompatibility" Content="Save baseline / report" Padding="14,9" Margin="4"/><Button Name="CompareCompatibility" Content="Compare baseline" Padding="14,9" Margin="4"/><Button Name="ExportCompatibilityDiff" Content="Export comparison CSV" Padding="14,9" Margin="4" IsEnabled="False"/></WrapPanel><TextBlock Name="CompatibilitySummary" TextWrapping="Wrap" Margin="0,8"/></StackPanel><DataGrid Name="CompatibilityGrid" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" AlternatingRowBackground="#F1F5F9"><DataGrid.Columns><DataGridTextColumn Header="Area" Binding="{Binding Area}" Width="110"/><DataGridTextColumn Header="Check" Binding="{Binding Name}" Width="180"/><DataGridTextColumn Header="Observation" Binding="{Binding State}" Width="210"/><DataGridTextColumn Header="Details" Binding="{Binding Detail}" Width="*"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="ToolTip" Value="{Binding Detail}"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn></DataGrid.Columns></DataGrid></DockPanel></TabItem><TabItem Header="About"><StackPanel Margin="20"><TextBlock Text="Windows AI Control" FontSize="26" FontWeight="SemiBold"/><TextBlock Text="0.1.0-beta.1 development preview | GPL-3.0" Margin="0,8,0,0"/><TextBlock Text="Independent open-source Windows policy utility. Registry configuration is not proof of enforcement. Native recovery and destructive operations remain unvalidated." TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel></TabItem></TabControl>
+<TabItem Header="Operation results"><DockPanel Margin="12"><ProgressBar Name="Progress" DockPanel.Dock="Top" Height="8" IsIndeterminate="False" Margin="0,0,0,10"/><TabControl><TabItem Header="Summary"><DockPanel><StackPanel DockPanel.Dock="Top" Margin="8"><TextBlock Name="ResultTitle" FontSize="23" FontWeight="SemiBold" Text="No operation yet"/><TextBlock Name="ResultSummary" TextWrapping="Wrap" Margin="0,8,0,8"/><Button Name="OpenResult" Content="Open HTML report / Print" HorizontalAlignment="Left" Padding="12,6" IsEnabled="False"/></StackPanel><TextBlock Name="ResultWarnings" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="8"/><DockPanel><Expander DockPanel.Dock="Bottom" Header="Selected policy details" IsExpanded="True" Margin="4"><TextBox Name="PolicyDetails" IsReadOnly="True" TextWrapping="Wrap" Height="105" VerticalScrollBarVisibility="Auto"/></Expander><DataGrid Name="ResultPolicies" AlternatingRowBackground="#F1F5F9" RowBackground="White" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#DCE3EB" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="Setting" Binding="{Binding FriendlyName}" Width="190"/><DataGridTextColumn Header="Current value" Binding="{Binding Current}" Width="100"/><DataGridTextColumn Header="Target" Binding="{Binding Target}" Width="70"/><DataGridTextColumn Header="Status / proposed action" Binding="{Binding Outcome}" Width="*"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="Foreground" Value="#334155"/><Style.Triggers><DataTrigger Binding="{Binding Category}" Value="Match"><Setter Property="Foreground" Value="#166534"/></DataTrigger><DataTrigger Binding="{Binding Category}" Value="Different"><Setter Property="Foreground" Value="#92400E"/></DataTrigger></Style.Triggers></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn><DataGridTextColumn Header="Registry value name" Binding="{Binding Name}" Width="180"/></DataGrid.Columns></DataGrid></DockPanel></DockPanel></TabItem><TabItem Header="Discovered components"><DockPanel Margin="8"><TextBlock Name="ComponentSummary" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"/><DataGrid Name="Components" AlternatingRowBackground="#F1F5F9" RowBackground="White" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#DCE3EB" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False"><DataGrid.Columns><DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="145"/><DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="*"/><DataGridTextColumn Header="Details / state" Binding="{Binding Detail}" Width="2*"/></DataGrid.Columns></DataGrid></DockPanel></TabItem><TabItem Header="Diagnostics"><TextBox Name="Results" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" FontFamily="Consolas" AcceptsReturn="True"/></TabItem></TabControl></DockPanel></TabItem><TabItem Header="System compatibility" Name="AdvancedHealth"><DockPanel Margin="16"><StackPanel DockPanel.Dock="Top"><TextBlock Text="Essential Windows functionality" FontSize="22" FontWeight="SemiBold"/><TextBlock Text="Read-only observations. Stopped services may be normal. These checks do not prove authentication, activation or application functionality." TextWrapping="Wrap" Margin="0,8"/><WrapPanel><Button Name="RunCompatibility" Content="Run compatibility checks" Padding="14,9" Margin="4"/><Button Name="SaveCompatibility" Content="Save baseline / report" Padding="14,9" Margin="4"/><Button Name="CompareCompatibility" Content="Compare baseline" Padding="14,9" Margin="4"/><Button Name="ExportCompatibilityDiff" Content="Export comparison CSV" Padding="14,9" Margin="4" IsEnabled="False"/></WrapPanel><TextBlock Name="CompatibilitySummary" TextWrapping="Wrap" Margin="0,8"/></StackPanel><DataGrid Name="CompatibilityGrid" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" AlternatingRowBackground="#F1F5F9"><DataGrid.Columns><DataGridTextColumn Header="Area" Binding="{Binding Area}" Width="110"/><DataGridTextColumn Header="Check" Binding="{Binding Name}" Width="180"/><DataGridTextColumn Header="Observation" Binding="{Binding State}" Width="210"/><DataGridTextColumn Header="Details" Binding="{Binding Detail}" Width="*"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="ToolTip" Value="{Binding Detail}"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn></DataGrid.Columns></DataGrid></DockPanel></TabItem><TabItem Header="About"><StackPanel Margin="20"><TextBlock Text="Windows AI Control" FontSize="26" FontWeight="SemiBold"/><TextBlock Text="0.1.0-beta.1 development preview | GPL-3.0" Margin="0,8,0,0"/><TextBlock Text="Independent open-source Windows policy utility. Registry configuration is not proof of enforcement. Native recovery and destructive operations remain unvalidated." TextWrapping="Wrap" Margin="0,12,0,0"/></StackPanel></TabItem></TabControl>
 </DockPanel>
 </Window>
 '@
@@ -98,10 +98,44 @@ function Update-CustomSummary {
  $window.FindName('Preview').IsEnabled=!$custom -or $ids.Count -gt 0
  $window.FindName('Check').IsEnabled=!$custom -or $ids.Count -gt 0
 }
+function Get-FriendlyPolicyName([string]$Id) {
+ $names=@{
+  RecallSnapshots='Recall screen snapshots'
+  Recall='Windows Recall availability'
+  ClickToDo='Click to Do suggestions'
+  LegacyCopilot='Older Windows Copilot'
+  StartWebSuggestions='Start menu web suggestions'
+  EdgeSidebar='Edge sidebar'
+  EdgeCompose='Edge writing assistance'
+  EdgeAIHistory='Edge AI history search'
+  EdgeAIAPIs='Edge built-in AI interfaces'
+  AdvertisingId='Personalised advertising ID'
+  TailoredExperiences='Personalised Windows experiences'
+  Telemetry='Windows diagnostic data'
+  ConsumerFeatures='Suggested consumer apps'
+  CloudSearch='Cloud search results'
+  ActivityPublishing='Publish activity history'
+  ActivityUpload='Upload activity history'
+  PaintCreator='Paint Image Creator'
+  PaintCocreator='Paint Cocreator'
+  NotepadAI='Notepad AI features'
+  PaintGenerativeFill='Paint generative fill'
+  SettingsAgent='AI settings assistant'
+  EdgeCopilot='Edge Copilot policy'
+  VoiceActivation='App voice activation'
+  VoiceAboveLock='Voice activation on lock screen'
+  ActivityFeed='Windows activity feed'
+  OnlineSpeech='Online speech recognition'
+  CrossDeviceClipboard='Clipboard across devices'
+  AccountInfo='App access to account information'
+ }
+ if($names.ContainsKey($Id)){return $names[$Id]}
+ return $Id
+}
 function Refresh-PolicyGrid {
  $filter=[string]$window.FindName('Search').Text
  $rows=@(foreach($p in $catalog){
- if($filter -and $p.Id.IndexOf($filter,[StringComparison]::OrdinalIgnoreCase) -lt 0 -and $p.Profile.IndexOf($filter,[StringComparison]::OrdinalIgnoreCase) -lt 0){continue}
+ if($filter -and $p.Id.IndexOf($filter,[StringComparison]::OrdinalIgnoreCase) -lt 0 -and $p.Profile.IndexOf($filter,[StringComparison]::OrdinalIgnoreCase) -lt 0 -and (Get-FriendlyPolicyName $p.Id).IndexOf($filter,[StringComparison]::OrdinalIgnoreCase) -lt 0){continue}
  $status='Not configured'
  try{
  $key=Get-Item -LiteralPath $p.Path -ErrorAction Stop
@@ -109,7 +143,7 @@ function Refresh-PolicyGrid {
  $status=if($key.GetValueKind($p.Name).ToString() -eq 'DWord' -and $key.GetValue($p.Name) -eq $p.Value){'Matches target'}else{'Different value'}
  }
  }catch [System.Management.Automation.ItemNotFoundException]{}catch{$status='Read failed'}
- [pscustomobject]@{Id=$p.Id;Profile=$p.Profile;Review=$p.Review;Compatibility=$p.Compatibility;Evidence=if($script:localEvidence.ContainsKey($p.Id)){$script:localEvidence[$p.Id]}else{'Not inspected'};Status=$status;Chosen=$script:customIds.ContainsKey($p.Id);CanChoose=(!$p.Review -and [string]$window.FindName('Profile').SelectedItem.Content -eq 'Custom')}
+ [pscustomobject]@{Id=$p.Id;FriendlyName=(Get-FriendlyPolicyName $p.Id);Profile=$p.Profile;Review=$p.Review;Compatibility=$p.Compatibility;Evidence=if($script:localEvidence.ContainsKey($p.Id)){$script:localEvidence[$p.Id]}else{'Not inspected'};Status=$status;Chosen=$script:customIds.ContainsKey($p.Id);CanChoose=(!$p.Review -and [string]$window.FindName('Profile').SelectedItem.Content -eq 'Custom')}
  })
  $window.FindName('Policies').ItemsSource=$rows
  Update-CustomSummary
@@ -142,7 +176,7 @@ function Show-StructuredResult($w,$output,$errors){
  $window.FindName('Components').ItemsSource=$null
  $window.FindName('ComponentSummary').Text='No component inventory for this operation.'
  $window.FindName('PolicyDetails').Text='Select a policy to inspect its details.'
- $window.FindName('ResultTitle').Text=if($w.Action -eq 'Audit'){'Full system audit'}elseif($w.Action -eq 'PreviewPolicy'){'Policy change preview'}else{$w.Action}
+ $window.FindName('ResultTitle').Text=if($w.Action -eq 'Audit'){'AI and privacy scan'}elseif($w.Action -eq 'PreviewPolicy'){'Policy change preview'}else{$w.Action}
  $window.FindName('ResultPolicies').ItemsSource=$null
  $window.FindName('ResultWarnings').Text=''
  $script:resultHtml=$null
@@ -168,14 +202,14 @@ function Show-StructuredResult($w,$output,$errors){
  $matches=@($eligible|Where-Object Status -eq 'Policy configured (enforcement unverified)').Count
  $reviewCount=@($rows|Where-Object Review).Count
  $scope=if($w.Action -eq 'Audit'){'All policies'}else{$w.Profile}
- $window.FindName('ResultSummary').Text="$scope | $($eligible.Count) eligible | $matches match target | $($eligible.Count-$matches) differ | $reviewCount manual review. Registry match is not proof of enforcement."
+ $window.FindName('ResultSummary').Text="$scope | $matches of $($eligible.Count) settings match suggested restrictions. $($eligible.Count-$matches) do not match. $reviewCount need manual review. These results do not prove which features are active."
  $window.FindName('ResultPolicies').ItemsSource=@(foreach($row in $rows){
  $current=if($row.Exists){ConvertTo-Json -InputObject $row.Value -Compress -Depth 8}else{'Not configured'}
  $outcome=if($row.Review){'Manual review only'}elseif($row.Status -eq 'Policy configured (enforcement unverified)'){'Matches target; no change needed'}elseif($w.Action -eq 'PreviewPolicy'){'Would set target DWORD; no change made'}else{'Differs from target'}
  $category=if($row.Review){'Review'}elseif($row.Status -eq 'Policy configured (enforcement unverified)'){'Match'}else{'Different'}
  $description=($row.Id -creplace '([a-z0-9])([A-Z])','$1 $2')
  if($row.Id -eq 'AdvertisingId'){$description='Candidate restriction on the Windows advertising identifier used for personalised advertising.'}
- [pscustomobject]@{Id=$row.Id;Current=$current;Target=$row.Target;Outcome=$outcome;Name=$row.Name;Category=$category;Description=$description;Path=$row.Path;Compatibility=$row.Compatibility;Source=$row.Source}
+ [pscustomobject]@{Id=$row.Id;FriendlyName=(Get-FriendlyPolicyName $row.Id);Current=$current;Target=$row.Target;Outcome=$outcome;Name=$row.Name;Category=$category;Description=$description;Path=$row.Path;Compatibility=$row.Compatibility;Source=$row.Source}
  })
  if($w.Action -ne 'PreviewPolicy'){
  $components=@(

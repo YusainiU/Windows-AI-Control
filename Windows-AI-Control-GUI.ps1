@@ -19,6 +19,15 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 </StackPanel>
 <TextBlock DockPanel.Dock="Bottom" Name="Status" Text="Read-only beta preview. Policy changes and recovery mutations are disabled in this window." TextWrapping="Wrap" Margin="0,12,0,0"/>
 <TabControl Name="Tabs">
+<TabItem Header="Start here"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="24" MaxWidth="720" HorizontalAlignment="Left">
+<TextBlock Text="Understand your Windows AI settings" FontSize="26" FontWeight="SemiBold" TextWrapping="Wrap"/>
+<TextBlock Text="Start with a scan. Windows AI Control will inspect your settings without changing them." TextWrapping="Wrap" FontSize="16" Margin="0,12"/>
+<Button Name="HomeScan" Content="Scan my computer" HorizontalAlignment="Left" Padding="24,12" Margin="0,8"/>
+<TextBlock Text="What do the results mean?" FontSize="19" FontWeight="SemiBold" Margin="0,20,0,8"/>
+<TextBlock Text="Matches target: the saved setting matches the suggested restriction. Different or not configured: the setting does not match. Neither result proves whether a feature is active." TextWrapping="Wrap" Margin="0,0,0,12"/>
+<TextBlock Text="This protected beta cannot switch off AI features through the desktop. No settings are changed by a scan." TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,8"/>
+<WrapPanel Margin="0,12"><Button Name="HomePolicies" Content="Explore settings (advanced)" Padding="12,8" Margin="0,0,8,8"/><Button Name="HomeHealth" Content="Check computer compatibility" Padding="12,8" Margin="0,0,8,8"/><Button Name="HomeReports" Content="View saved reports" Padding="12,8" Margin="0,0,8,8"/></WrapPanel>
+</StackPanel></ScrollViewer></TabItem>
 <TabItem Header="Policies">
 <DockPanel Margin="12">
 <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
@@ -240,7 +249,7 @@ function Invoke-DesktopEngine {
  try {
  $process=Start-Process -FilePath $exe -ArgumentList @('-NoProfile','-NonInteractive','-OutputFormat','Text','-EncodedCommand',$encoded) -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
  $script:worker=@{Process=$process;Out=$out;Err=$err;ExitFile=$exitFile;Action=$Action;Profile=$ProfileName;ReportRoot=$reportRoot}
- $window.FindName('Tabs').SelectedIndex=3
+ $window.FindName('Tabs').SelectedIndex=4
  $window.FindName('Tabs').IsEnabled=$false
  $window.FindName('Results').Text="Running $Action..."
  $window.FindName('ResultTitle').Text="Running $Action..."
@@ -276,6 +285,10 @@ function Select-RecoveryFile([string]$Name){
 }
 function Invoke-UiSafe([scriptblock]$Work){try{& $Work}catch{[Windows.MessageBox]::Show($_.Exception.Message,'Windows AI Control','OK','Error')|Out-Null}}
 $window.FindName('Audit').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action Audit}})
+$window.FindName('HomeScan').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action Audit}})
+$window.FindName('HomePolicies').Add_Click({$window.FindName('Tabs').SelectedIndex=1})
+$window.FindName('HomeHealth').Add_Click({$window.FindName('Tabs').SelectedIndex=5})
+$window.FindName('HomeReports').Add_Click({Invoke-UiSafe {if(!(Test-Path -LiteralPath $reports)){throw 'Run a scan first.'};Start-Process explorer.exe -ArgumentList ('"'+$reports+'"')}})
 $window.FindName('Check').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Check $false}})
 $window.FindName('Preview').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Apply $true}})
 $window.FindName('Apply').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Apply $false}})

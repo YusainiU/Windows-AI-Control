@@ -23,3 +23,11 @@ jobs:
       - name: PowerShell 7 parser
         shell: pwsh
         run: .\tests\Test-Parser.ps1
+
+  consumer-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Consumer installer source checks
+        shell: powershell
+        run: .\tests\Test-ConsumerInstaller.ps1

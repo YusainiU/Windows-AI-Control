@@ -1,3 +1,7 @@
-# Consumer installer prototype
+# Consumer installer development build
 
-Not a release artifact. Inno Setup source is installer/Windows-AI-Control.iss. Compile with a reviewed Inno Setup 6 installation from a clean checkout, using ISCC.exe and the script path. No execution policy bypass is used. The prototype calls the existing per-user installer and shortcut script, refuses existing installations, and has no independent uninstaller registration. Use the ZIP maintenance setup for updates/uninstall. Shortcut failure may leave a successful application installation; inspect before retrying. Do not distribute until compilation and disposable Windows lifecycle tests pass. No signing or compiler pinning has been implemented. The app version remains beta.1 during development.
+The prototype supports fresh installation and confirmed updates using the existing lifecycle scripts. Close the app and disable monitoring before updates. Existing installation ownership checks remain mandatory. Shortcut errors are reported separately from successful installation.
+
+Build on Windows with a reviewed, validly signed Inno Setup 6 compiler. Verify the publisher and compiler version independently. Run scripts/Build-ConsumerInstaller.ps1 with -Compiler pointing to ISCC.exe and -OutputDirectory pointing to a new directory outside the checkout. The build records compiler version/hash, source commit and installer SHA-256. It does not sign the installer or pin a compiler version.
+
+The installer is not yet compiled or runtime tested. It does not register a Windows uninstaller; use the existing ZIP maintenance setup for uninstall until a separately staged maintenance mechanism is implemented. No automatic policy changes. Do not distribute this prototype. The application version remains beta.1 pending release preparation.

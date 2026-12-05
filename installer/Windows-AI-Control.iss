@@ -35,6 +35,8 @@ begin
   if CurStep = ssPostInstall then begin
     if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -STA -File "' + ExpandConstant('{tmp}\wac\scripts\Install-Consumer.ps1') + '"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       RaiseException('Could not start installation.');
+    if ResultCode = 2 then
+      RaiseException('Update cancelled; existing installation retained.');
     if ResultCode <> 0 then
       RaiseException('Installation did not complete. See the setup error and existing installation status.');
   end;

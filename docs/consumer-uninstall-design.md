@@ -1,13 +1,5 @@
-# Consumer installer uninstall design
+# Consumer uninstall prototype
 
-Do not register an uninstall command that executes an arbitrary path or deletes the running installer directory. A future Windows Settings entry should invoke a separately staged, reviewed maintenance executable under the current user's account.
+The EXE installation wrapper now registers a current-user Windows Settings uninstall entry. The entry invokes the installed Remove-Consumer.ps1 using native Windows PowerShell, without elevation or execution policy bypass. It checks the fixed registration identity and installation marker, asks for confirmation, removes matching shortcuts, invokes the existing uninstall script and removes the owned registration.
 
-Requirements:
-- Validate ownership marker and reject reparse points using the existing lifecycle guard.
-- Confirm removal and close the application before deleting files.
-- Unregister only the owned monitoring task and matching shortcuts.
-- Preserve reports, backups, retained previous versions and all Windows policies.
-- Remove only the application's own uninstall registration after successful removal.
-- Test cancellation, foreign registration, missing files, shortcut conflicts and partial failures in a disposable Windows environment.
-
-Until this is implemented and tested, use the ZIP maintenance setup. The EXE prototype is not a consumer release.
+This is a prototype: unlike the earlier design target, it runs from the installed directory, not a separately staged executable. Whether deletion succeeds while the script is running requires native validation. Shortcut removal can precede a failed uninstall; registration failure can leave an installed application without a Settings entry. ZIP uninstall does not yet remove this registration. Do not publish until these lifecycle cases, cancellation, execution policy, and foreign registration checks are tested. Reports and backups remain outside the application directory.

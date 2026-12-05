@@ -4,6 +4,8 @@ $ErrorActionPreference='Stop'
 try {
  $principal=New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
  if($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Run setup as your normal Windows user, not as administrator.'}
+ Import-Module (Join-Path $PSScriptRoot '../modules/ConsumerRegistration.psm1') -Force
+ Assert-ConsumerRegistration
  $dest=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control-App'
  if(Test-Path -LiteralPath $dest){
   Add-Type -AssemblyName System.Windows.Forms
@@ -16,6 +18,7 @@ try {
   Add-Type -AssemblyName System.Windows.Forms
   [void][Windows.Forms.MessageBox]::Show("Application installed, but shortcuts could not be created: $($_.Exception.Message)",'Windows AI Control setup')
  }
+ Register-ConsumerUninstall
  exit 0
 } catch {
  Add-Type -AssemblyName System.Windows.Forms

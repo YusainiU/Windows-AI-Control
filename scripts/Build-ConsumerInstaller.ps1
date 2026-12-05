@@ -15,7 +15,7 @@ if($LASTEXITCODE -ne 0 -or $dirty.Count){throw 'Use a clean reviewed checkout.'}
 $commit=& git -C $root rev-parse HEAD
 if($LASTEXITCODE -ne 0){throw 'Cannot determine commit.'}
 $out=[IO.Path]::GetFullPath($OutputDirectory)
-Assert-ControlAncestors $out
+Assert-ControlAncestors ([IO.Path]::GetDirectoryName($out))
 if(Test-Path -LiteralPath $out){throw 'Choose a new output directory.'}
 & (Join-Path $root 'tests/Run-Tests.ps1')
 New-Item -ItemType Directory -Path $out|Out-Null

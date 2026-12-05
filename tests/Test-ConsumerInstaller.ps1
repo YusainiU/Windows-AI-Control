@@ -22,3 +22,19 @@ foreach($token in @('Start-Transcript','Stop-Transcript','UpdateConfirmed','Asse
  if(!$installer.Contains($token)){throw "Missing installer safeguard: $token"}
 }
 Write-Host 'Consumer installer command and source checks passed (no registry changes)'
+
+Import-Module (Join-Path $root 'modules/InstallSafety.psm1') -Force
+$probe=Join-Path ([IO.Path]::GetTempPath()) ('wac-path-test-'+[guid]::NewGuid())
+New-Item -ItemType Directory -Path $probe | Out-Null
+try {
+ $child=Join-Path $probe 'new-directory'
+ Assert-ControlNewPath $child
+ if(Test-Path -LiteralPath $child){throw 'Path validation unexpectedly created a directory'}
+ New-Item -ItemType Directory -Path $child | Out-Null
+ Assert-ControlAncestors $child
+ Assert-ControlNewPath $child
+ $rejected=$false
+ try {Assert-ControlNewPath (Join-Path $probe 'missing-parent/child')} catch {$rejected=$true}
+ if(!$rejected){throw 'Missing parent was accepted'}
+} finally {Remove-Item -LiteralPath $probe -Recurse -Force}
+Write-Host 'New directory path checks passed'

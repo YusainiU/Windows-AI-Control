@@ -19,4 +19,13 @@ function Assert-ControlAncestors {
  $current=$parent.FullName
  }
 }
-Export-ModuleMember -Function Assert-ControlTree,Assert-ControlAncestors
+function Assert-ControlNewPath {
+ param([Parameter(Mandatory)][string]$Path)
+ $full=[IO.Path]::GetFullPath($Path)
+ $parent=[IO.Directory]::GetParent($full)
+ if(!$parent){throw 'Expected a child path'}
+ Assert-ControlAncestors $parent.FullName
+ $existing=Get-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue
+ if($existing){Assert-ControlAncestors $full}
+}
+Export-ModuleMember -Function Assert-ControlTree,Assert-ControlAncestors,Assert-ControlNewPath

@@ -9,7 +9,7 @@ try {
  Import-Module (Join-Path $PSScriptRoot '../modules/InstallSafety.psm1') -Force
  Assert-ControlAncestors $env:LOCALAPPDATA
  $logDir=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control-SetupLogs'
- Assert-ControlAncestors $logDir
+ Assert-ControlNewPath $logDir
  New-Item -ItemType Directory -Path $logDir -Force|Out-Null
  Assert-ControlAncestors $logDir
  $log=Join-Path $logDir ("setup-"+[guid]::NewGuid()+".txt")

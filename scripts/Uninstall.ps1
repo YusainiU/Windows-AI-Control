@@ -18,7 +18,7 @@ if($PSCmdlet.ShouldProcess($dest,'Remove application files and current user moni
  Unregister-ControlMonitor
  # Move the owned application out of its live location before deleting files.
  $retired=Join-Path $env:LOCALAPPDATA ('Windows-AI-Control-App.removed-'+[guid]::NewGuid())
- Assert-ControlAncestors $retired
+ Assert-ControlNewPath $retired
  Move-Item -LiteralPath $dest -Destination $retired -ErrorAction Stop
  try {
   Unregister-ConsumerUninstall

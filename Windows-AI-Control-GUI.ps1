@@ -63,7 +63,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBlock Text="Retention (days)" VerticalAlignment="Center" Margin="8,0"/><ComboBox Name="Retention" Width="85" SelectedIndex="2" VerticalAlignment="Center"><ComboBoxItem Content="7"/><ComboBoxItem Content="14"/><ComboBoxItem Content="30"/><ComboBoxItem Content="90"/><ComboBoxItem Content="365"/></ComboBox>
 <Button Name="ReportInventory" Content="Preview cleanup" Padding="14,9" Margin="4"/>
 <Button Name="CleanReports" Content="Clean old reports" Padding="14,9" Margin="4"/>
-<Button Name="InspectAdmx" Content="Inspect local ADMX" Padding="14,9" Margin="4"/>
+<Button Name="InspectAdmx" Content="Inspect local ADMX" Padding="14,9" Margin="4"/><Button Name="OfficeCompatibility" Content="Check Office sign-in" Padding="14,9" Margin="4"/>
 <Button Name="EnableMonitor" Content="Enable Recommended monitoring" Padding="14,9" Margin="4"/>
 <Button Name="DisableMonitor" Content="Disable monitoring" Padding="14,9" Margin="4"/>
 </WrapPanel>
@@ -311,6 +311,10 @@ $window.FindName('ReportInventory').Add_Click({Invoke-UiSafe {
  $rows=@(& (Join-Path $PSScriptRoot 'scripts/Clean-Reports.ps1') -OlderThanDays $days -Preview)
  $kb=[math]::Round(($rows|Measure-Object Bytes -Sum).Sum/1KB,1)
  $window.FindName('ReportInventoryText').Text="Eligible folders: $($rows.Count); reclaimable: $kb KB"+[Environment]::NewLine+($rows|Format-Table Modified,Bytes,Path -AutoSize|Out-String -Width 220)
+}})
+$window.FindName('OfficeCompatibility').Add_Click({Invoke-UiSafe {
+ $rows=@(& (Join-Path $PSScriptRoot 'scripts/Check-OfficeSignIn.ps1'))
+ $window.FindName('ReportInventoryText').Text=($rows|Format-Table Scope,Version,Value,Status -AutoSize|Out-String -Width 180)+[Environment]::NewLine+'Read-only check. No authentication or licensing settings changed. Managed policies should be reviewed with your administrator.'
 }})
 $window.FindName('InspectAdmx').Add_Click({Invoke-UiSafe {
  $result=& (Join-Path $PSScriptRoot 'scripts/Inspect-Admx.ps1')

@@ -1,0 +1,3 @@
+# Consumer installer prototype
+
+Not a release artifact. Inno Setup source is installer/Windows-AI-Control.iss. Compile with a reviewed Inno Setup 6 installation from a clean checkout, using ISCC.exe and the script path. No execution policy bypass is used. The prototype calls the existing per-user installer and shortcut script, refuses existing installations, and has no independent uninstaller registration. Use the ZIP maintenance setup for updates/uninstall. Shortcut failure may leave a successful application installation; inspect before retrying. Do not distribute until compilation and disposable Windows lifecycle tests pass. No signing or compiler pinning has been implemented. The app version remains beta.1 during development.

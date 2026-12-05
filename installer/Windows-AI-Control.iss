@@ -3,6 +3,10 @@
 AppId=WindowsAIControlConsumerBootstrap
 AppName=Windows AI Control
 AppVersion=0.1.0-beta.2
+AppPublisher=Windows AI Control Project
+VersionInfoVersion=0.1.0.2
+VersionInfoProductVersion=0.1.0.2
+SetupLogging=yes
 DefaultDirName={localappdata}\Windows-AI-Control-Setup
 PrivilegesRequired=lowest
 CreateAppDir=no
@@ -29,6 +33,20 @@ Source: "..\scripts\*"; DestDir: "{tmp}\wac\scripts"; Flags: recursesubdirs crea
 Source: "..\tests\*"; DestDir: "{tmp}\wac\tests"; Flags: recursesubdirs createallsubdirs deleteafterinstall
 Source: "..\docs\*"; DestDir: "{tmp}\wac\docs"; Flags: recursesubdirs createallsubdirs deleteafterinstall
 [Code]
+function InitializeSetup(): Boolean;
+begin
+  Result := False;
+  if WizardSilent then begin
+    Log('Silent installation is unsupported.');
+    exit;
+  end;
+  if IsAdmin then begin
+    MsgBox('Please close Setup and open it normally, without Run as administrator.', mbInformation, MB_OK);
+    exit;
+  end;
+  Result := True;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var ResultCode: Integer;
 begin
@@ -38,6 +56,6 @@ begin
     if ResultCode = 2 then
       RaiseException('Update cancelled; existing installation retained.');
     if ResultCode <> 0 then
-      RaiseException('Installation did not complete. See the setup error and existing installation status.');
+      RaiseException('Installation did not complete. Review the Windows AI Control setup log in your local AppData folder and check the installed version.');
   end;
 end;

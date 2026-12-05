@@ -25,7 +25,7 @@ if('VoiceActivation' -notin $v.Id -or ($v|Where-Object Id -eq 'VoiceActivation')
 if('EdgeCopilot' -in @(Select-ControlPolicy $p Maximum).Id){throw 'Mobile-only policy selected'}
 
 $main=Get-Content -LiteralPath (Join-Path $root 'windows-ai-control.ps1') -Raw
-$readme=Get-Content -LiteralPath (Join-Path $root 'README.md') -Raw
+$readme=Get-Content -LiteralPath (Join-Path $root 'docs/technical-reference.md') -Raw
 $match=[regex]::Match($main,"\[ValidateSet\(([^)]+)\)\]\[string\]\x24Action")
 if(!$match.Success){throw 'Cannot locate action declarations'}
 foreach($action in ($match.Groups[1].Value -split ',')){

@@ -2,7 +2,7 @@
 [Setup]
 AppId=WindowsAIControlConsumerBootstrap
 AppName=Windows AI Control
-AppVersion=0.1.0-beta.2-dev
+AppVersion=0.1.0-beta.2
 DefaultDirName={localappdata}\Windows-AI-Control-Setup
 PrivilegesRequired=lowest
 CreateAppDir=no

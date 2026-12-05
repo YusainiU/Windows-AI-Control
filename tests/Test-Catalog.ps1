@@ -111,7 +111,7 @@ if(!$gui.Contains('-NonInteractive') -or !$gui.Contains('RedirectStandardOutput'
 
 if(!$gui.Contains('-ConfirmRollbackReuse') -or !$gui.Contains('SystemPropertiesProtection.exe')){throw 'GUI recovery controls missing'}
 
-if((Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() -ne '0.1.0-beta.1'){throw 'Unexpected version'}
+if((Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() -ne '0.1.0-beta.2'){throw 'Unexpected version'}
 foreach($name in @('Setup.cmd','Setup-GUI.ps1','scripts/Shortcuts.ps1')){if(!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)){throw "Missing setup component $name"}}
 
 foreach($control in @('Apply','ExecuteRestore','CreatePoint','DeletePoint')){if(!$gui.Contains("FindName('$control').IsEnabled="+'$false')){throw "Missing desktop safety gate: $control"}}

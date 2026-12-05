@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.0-beta.2 — development candidate, unpublished
+
+Beginner start screen, basic/advanced navigation, plain-language policy names, simplified scan summary, and experimental single-file installer with update and uninstall registration. Protected Apply remains disabled. EXE compilation, signing and native lifecycle acceptance remain outstanding. Not approved for distribution.
+
+
 ## v0.1.0-beta.1 — candidate, unpublished
 
 Protected public beta; not a stable release. Includes 28 AI/privacy catalogue entries, desktop and graphical setup, custom selection, audit/preview, HTML reports, monitoring, retention cleanup, local ADMX inspection, Office sign-in and essential service diagnostics, compatibility baseline comparison and CSV export.

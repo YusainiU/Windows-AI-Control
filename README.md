@@ -8,6 +8,8 @@ A free, open-source Windows 11 application for inspecting AI and privacy setting
 
 ## Download and install — step by step
 
+For the EXE installer, when published, follow the [simple EXE installation guide](docs/consumer-installation-guide.md). Until then, the ZIP instructions below apply to beta.1 if available.
+
 ### 1. Download
 Visit the [official download page](https://github.com/YusainiU/Windows-AI-Control/releases). Find v0.1.0-beta.1 and download **Windows-AI-Control-v0.1.0-beta.1.zip** under Assets. Do not choose Source code. If the ZIP is not listed, the release is not yet available; do not download unofficial copies.
 

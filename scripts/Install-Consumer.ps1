@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-param()
+param([switch]$UpdateConfirmed)
 $ErrorActionPreference='Stop'
 $logging=$false
 $log=$null
@@ -20,17 +20,22 @@ try {
  $dest=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control-App'
  if(Test-Path -LiteralPath $dest){
   Add-Type -AssemblyName System.Windows.Forms
-  if([Windows.Forms.MessageBox]::Show('Close Windows AI Control and disable scheduled monitoring before updating. Continue?','Update Windows AI Control','YesNo','Question') -ne 'Yes'){exit 2}
+  if(!$UpdateConfirmed -and [Windows.Forms.MessageBox]::Show('Close Windows AI Control and disable scheduled monitoring before updating. Continue?','Update Windows AI Control','YesNo','Question') -ne 'Yes'){Write-Host 'Update declined; no application changes made.';exit 2}
   & (Join-Path $PSScriptRoot 'Update.ps1')
  }else{
   & (Join-Path $PSScriptRoot 'Install.ps1')
  }
+ $shortcutWarning=$false
  try { & (Join-Path $PSScriptRoot 'Shortcuts.ps1') } catch {
+  $shortcutWarning=$true
+  Write-Host ($_ | Out-String)
   Add-Type -AssemblyName System.Windows.Forms
   [void][Windows.Forms.MessageBox]::Show("Application installed, but shortcuts could not be created: $($_.Exception.Message)",'Windows AI Control setup')
  }
  Register-ConsumerUninstall
  Write-Host 'Installation and registration completed.'
+ Add-Type -AssemblyName System.Windows.Forms
+ if(!$shortcutWarning){[void][Windows.Forms.MessageBox]::Show('Windows AI Control is installed. Open it from the Start menu or desktop.','Windows AI Control setup')}
  exit 0
 } catch {
  Add-Type -AssemblyName System.Windows.Forms

@@ -1,0 +1,5 @@
+# Consolidated installer validation
+
+Update consent now occurs on the Ready page before extraction; declining stays on that page, where Cancel closes setup. The script retains its own confirmation when launched directly. Uninstall moves the owned application to a unique retired directory before unregistering and deleting it; registration failure attempts to restore the live directory. Monitoring removal is not rolled back. Cleanup failure may leave retired files for manual review. Reports and backups outside the application directory are not targeted. This is not a transactional filesystem or registry guarantee.
+
+Test on a disposable Windows environment: fresh install, update decline and cancel, update success and transcript, registration conflict, uninstall cancellation, uninstall success, retained reports and backups, shortcut cleanup, retired directory cleanup failure, and registration failure recovery. Do not test destructive failure injection on the primary computer. Source checks are not runtime certification. The installer remains unsigned and desktop Apply remains disabled.

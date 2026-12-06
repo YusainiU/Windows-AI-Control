@@ -23,10 +23,24 @@ internal static class StorageInspection
         var acl = directory.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
         if (!acl.AreAccessRulesProtected || !acl.AreAccessRulesCanonical) return false;
         if (acl.GetOwner(typeof(SecurityIdentifier)) is not SecurityIdentifier owner || !Trusted(owner.Value)) return false;
-        foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
-            if (!AcceptRule(rule.IdentityReference.Value, (int)rule.FileSystemRights, rule.AccessControlType == AccessControlType.Allow))
-                return false;
-        return true;
+        return InspectDescriptor(new RawSecurityDescriptor(acl.GetSecurityDescriptorBinaryForm(), 0));
+    }
+    internal static bool InspectDescriptor(RawSecurityDescriptor descriptor)
+    {
+        if (descriptor.Owner is null || !Trusted(descriptor.Owner.Value) ||
+            (descriptor.ControlFlags & ControlFlags.DiscretionaryAclProtected) == 0 ||
+            descriptor.DiscretionaryAcl is not RawAcl dacl) return false;
+        bool system = false, admin = false;
+        foreach (GenericAce ace in dacl)
+        {
+            if (ace is not CommonAce rule || rule.IsCallback || rule.AceQualifier != AceQualifier.AccessAllowed ||
+                !Trusted(rule.SecurityIdentifier.Value) || (rule.AceFlags & AceFlags.Inherited) != 0) return false;
+            if ((rule.AceFlags & AceFlags.InheritOnly) != 0) continue;
+            if ((rule.AccessMask & (int)FileSystemRights.FullControl) != (int)FileSystemRights.FullControl) continue;
+            system |= rule.SecurityIdentifier.Value == SystemSid;
+            admin |= rule.SecurityIdentifier.Value == AdminSid;
+        }
+        return system && admin;
     }
     internal static void SelfTest()
     {
@@ -36,6 +50,13 @@ internal static class StorageInspection
             AcceptRule("S-1-5-32-545", (int)FileSystemRights.Write, true) ||
             AcceptRule("S-1-5-32-545", (int)FileSystemRights.ChangePermissions, true) ||
             AcceptRule(AdminSid, (int)FileSystemRights.Read, false)) throw new Exception("ACL rule classification failed");
+        if (!InspectDescriptor(new RawSecurityDescriptor("O:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)")) ||
+            InspectDescriptor(new RawSecurityDescriptor("O:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;BU)")) ||
+            InspectDescriptor(new RawSecurityDescriptor("O:SYD:P(A;;FA;;;SY)")) ||
+            InspectDescriptor(new RawSecurityDescriptor("O:BUD:P(A;;FA;;;SY)(A;;FA;;;BA)")) ||
+            InspectDescriptor(new RawSecurityDescriptor("O:SYD:P")) ||
+            InspectDescriptor(new RawSecurityDescriptor("O:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(D;;FR;;;BU)")))
+            throw new Exception("Strict secret ACL descriptor screening failed");
         if (OperatingSystem.IsWindows())
         {
             var fixture = Directory.CreateTempSubdirectory("wac-security-");

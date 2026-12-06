@@ -1,0 +1,5 @@
+# Storage and checkpoint hardening fixture
+
+Strict leaf descriptor screening requires SYSTEM or Administrators owner, protected non-null DACL, ordinary explicit allow ACEs for trusted SIDs only and full control for both trusted identities. Synthetic SDDL tests cover untrusted read, missing trusted access, owner, empty and deny ACLs. This is conservative screening, not effective-access or ancestor security certification. Existing AcceptRule is legacy classification only. No actual ACL mutation.
+
+Checkpoint binds transaction GUID, sequence and SHA256 of exact journal bytes under HMAC. Missing, malformed and inconsistent checkpoint fail closed. Dedicated child termination after journal replacement but before checkpoint update demonstrates mismatch rejection, not automatic repair. Fixture parent restores known bytes for further tests. Both files can be replayed together; checkpoint is not a trusted monotonic anchor. No power-loss durability, production provisioning, strict ancestor ACL or reparse fixture tests. SH-01/02/03/06/07/08/09/10 initial implementation; SH-04/05 pending. Native and CI verification pending.

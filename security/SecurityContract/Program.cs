@@ -56,6 +56,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
+        if (args.Length == 3 && args[0] == "--fixture-post-replace") return PersistenceFixture.Child(args[1], args[2], true, true);
         if (args.Length == 3 && args[0] == "--fixture-interrupt") return PersistenceFixture.Child(args[1], args[2], true);
         if (args.Length == 3 && args[0] == "--fixture-read") return PersistenceFixture.Child(args[1], args[2]);
         if (args.Length != 1 || args[0] != "--self-test") return 2;

@@ -1,0 +1,5 @@
+# Filesystem and reconciliation fixture
+
+Read-only inventory checks reject unexpected names, directories and reparse entries before opening the fixture lock. Existing ancestor checks reject missing/reparse directories, not unsafe ACLs. This is path-based screening with TOCTOU and hard-link limitations. No actual junction or symlink creation tests; no production identity or ancestor ACL validation.
+
+Post-replacement child stages an authenticated next checkpoint before replacing the journal. Parent checks candidate GUID, expected sequence, digest and authenticated journal; wrong identity, wrong sequence and corrupt tag rejected. No automatic repair or writes from the candidate inspector. Parent restores fixture bytes only. Coordinated replay test deliberately demonstrates old authenticated pair still passes authentication (exit 4 due to Prepared phase); no trusted monotonic anchor. No interruption during checkpoint rename or power-loss validation. FS-04/06/09/10 initial implementation, FS-02/07/08 partial, FS-01/03/05 outstanding. Native verification pending.

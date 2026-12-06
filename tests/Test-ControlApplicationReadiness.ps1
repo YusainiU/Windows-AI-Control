@@ -1,0 +1,9 @@
+#Requires -Version 5.1
+$ErrorActionPreference='Stop'
+Import-Module (Join-Path $PSScriptRoot '../modules/ControlApplicationReadiness.psm1') -Force
+$r=Get-ControlApplicationReadiness '{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI","PaintCreator"]}'
+if($r.Status -ne 'Blocked' -or $r.WriteAllowed -or $r.Policies.Count -ne 2){throw 'Readiness must remain blocked'}
+foreach($row in $r.Policies){
+ if($row.WriteAllowed -or !$row.Blockers.Count -or $row.RegistryStatus -notin @('Unknown','Absent','WrongType','Matches','Differs')){throw 'Invalid readiness result'}
+}
+Write-Host 'Read-only application readiness checks passed'

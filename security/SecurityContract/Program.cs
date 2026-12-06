@@ -79,6 +79,8 @@ internal static class Program
         }
         finally { CryptographicOperations.ZeroMemory(key); }
         JournalContract.SelfTest();
+        StorageInspection.SelfTest();
+        KeyIdentity.SelfTest();
         Console.WriteLine("Security contract self-tests passed (no privileged operations)");
         return 0;
     }

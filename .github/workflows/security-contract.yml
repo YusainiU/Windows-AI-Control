@@ -1,0 +1,16 @@
+name: Security contract
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  security-contract:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build security/SecurityContract --configuration Release
+      - run: dotnet run --project security/SecurityContract --configuration Release --no-build -- --self-test

@@ -92,7 +92,7 @@ internal static class PersistenceFixture
         }
         finally { CryptographicOperations.ZeroMemory(key); }
     }
-    private static ProcessStartInfo ChildInfo(string token, string identity, bool interrupt = false)
+    private static ProcessStartInfo ChildInfo(string token, string identity, bool interrupt = false, bool postReplace = false)
     {
         var info = new ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException()) { UseShellExecute = false };
         if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))

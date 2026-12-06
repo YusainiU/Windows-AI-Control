@@ -1,0 +1,3 @@
+# Windows target native validation
+
+Maintainer console output confirms the Windows-targeted project at 75ba030fac609337c577fd6e063d4f645f8eec4f built successfully in 1.0 seconds with warnings-as-errors enabled. Initial clean failed NETSDK1005 because assets still targeted net10.0; removing generated bin/obj and restoring resolved it. All four C# self-test messages passed and working tree was clean. SDK 10.0.404 was reported in the earlier diagnostic. PowerShell suite was not rerun for this configuration-only change. CI status not independently checked. Protected persistent keys, administrator-owned storage and privileged operations remain unvalidated or unimplemented.

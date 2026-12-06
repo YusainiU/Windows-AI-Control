@@ -1,0 +1,5 @@
+# Protected storage preflight and recovery decisions
+
+Proposed layout: administrator-installed executable under Program Files; ProgramData/WindowsAIControl with Transactions, Recovery, Backups, Security and Logs. No directories provisioned. Secret leaf requires protected ACL and SYSTEM/Administrators ownership and access; ancestor screening conservatively rejects untrusted non-read rights, unknown ACEs and owners. May reject legitimate Windows ancestors; not effective-access certification. Path-based, stops at first failure, not exposed as public command. No ACL changes. Native junction tests pending.
+
+Pure recovery classifier requires independently trusted sequence; absent trust blocks, older sequence conflicts, matching committed pair consistent, exactly next sequence with authenticated prior checkpoint and candidate yields review only. Inputs are synthetic observations, not a trust provider or cryptographic integration. No automatic repair. All decisions WriteAllowed false. PS-01/05/07/08/09/10 initial fixtures; PS-03/04/06 design/contract only; PS-02 pending. Native and CI verification pending.

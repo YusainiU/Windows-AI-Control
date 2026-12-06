@@ -90,6 +90,8 @@ internal static class Program
         BoundaryFixture.SelfTest();
         HelperPlan.SelfTest();
         HelperCommand.SelfTest();
+        StoragePreflight.SelfTest();
+        RecoveryDecision.SelfTest();
         Console.WriteLine("Security contract self-tests passed (no privileged operations)");
         return 0;
     }

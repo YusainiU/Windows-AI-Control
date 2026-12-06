@@ -44,7 +44,7 @@ internal static class PersistenceFixture
         Schema = 1, Id = id, SimulationOnly = true,
         Rows = new[] { new { PolicyId = "NotepadAI", Before = new { Exists = false, Kind = (string?)null, Value = (int?)null }, Phase = phase } }
     });
-    internal static int Child(string token, string expectedIdentity)
+    internal static int Child(string token, string expectedIdentity, bool interrupt = false)
     {
         var root = Root(token);
         CheckPath(root);
@@ -59,23 +59,59 @@ internal static class PersistenceFixture
         {
             if (KeyIdentity.Identify(key) != expectedIdentity) return 3;
             var id = Guid.ParseExact(token, "N");
-            var payload = JournalContract.Open(key, Read(Path.Combine(root, "journal.json"), 100000), id);
+            byte[] payload;
+            try
+            {
+                var envelope = SequenceContract.Open(key, 2, Read(Path.Combine(root, "journal.json"), 65040));
+                payload = JournalContract.Open(key, envelope, id);
+            }
+            catch (FormatException) { return 7; }
+            catch (JsonException) { return 7; }
+            if (interrupt)
+            {
+                WriteNew(Path.Combine(root, "pending.tmp"), SequenceContract.Seal(key, 3, JournalContract.Seal(key, Payload(id, "Verified"), id)));
+                Console.WriteLine("FIXTURE_READY");
+                Console.Out.Flush();
+                Thread.Sleep(Timeout.Infinite);
+            }
             using var doc = JsonDocument.Parse(payload);
             return doc.RootElement.GetProperty("Rows")[0].GetProperty("Phase").GetString() == "IntentRecorded" ? 0 : 4;
         }
         finally { CryptographicOperations.ZeroMemory(key); }
     }
-    private static int RunChild(string token, string identity)
+    private static ProcessStartInfo ChildInfo(string token, string identity, bool interrupt = false)
     {
         var info = new ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException()) { UseShellExecute = false };
         if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             info.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
-        info.ArgumentList.Add("--fixture-read");
+        info.ArgumentList.Add(interrupt ? "--fixture-interrupt" : "--fixture-read");
         info.ArgumentList.Add(token);
         info.ArgumentList.Add(identity);
-        using var process = Process.Start(info) ?? throw new InvalidOperationException("Child start failed");
+        return info;
+    }
+    private static int RunChild(string token, string identity)
+    {
+        using var process = Process.Start(ChildInfo(token, identity)) ?? throw new InvalidOperationException("Child start failed");
         if (!process.WaitForExit(30000)) { process.Kill(true); process.WaitForExit(); throw new TimeoutException(); }
         return process.ExitCode;
+    }
+    private static void Interrupt(string token, string identity)
+    {
+        var info = ChildInfo(token, identity, true);
+        info.RedirectStandardOutput = true;
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Child start failed");
+        try
+        {
+            var ready = process.StandardOutput.ReadLineAsync();
+            if (!ready.Wait(30000) || ready.Result != "FIXTURE_READY" || process.HasExited)
+                throw new Exception("Interruption fixture did not reach checkpoint");
+            if (RunChild(token, identity) != 6) throw new Exception("Interrupted writer did not hold lock");
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill();
+            if (!process.WaitForExit(30000)) throw new TimeoutException("Child did not exit");
+        }
     }
     internal static void SelfTest()
     {
@@ -93,8 +129,10 @@ internal static class PersistenceFixture
             var keyPath = Path.Combine(root, "fixture.key");
             WriteNew(keyPath, Protect(key));
             WriteNew(Path.Combine(root, "fixture.lock"), new byte[] { 0 });
-            WriteNew(journal, JournalContract.Seal(key, Payload(id, "Prepared"), id));
-            Replace(journal, JournalContract.Seal(key, Payload(id, "IntentRecorded"), id));
+            var previous = SequenceContract.Seal(key, 1, JournalContract.Seal(key, Payload(id, "Prepared"), id));
+            var current = SequenceContract.Seal(key, 2, JournalContract.Seal(key, Payload(id, "IntentRecorded"), id));
+            WriteNew(journal, previous);
+            Replace(journal, current);
             if (RunChild(token, identity) != 0) throw new Exception("Independent process recovery failed");
             var wrong = RandomNumberGenerator.GetBytes(32);
             try { Replace(keyPath, Protect(wrong)); if (RunChild(token, identity) != 3) throw new Exception("Key substitution accepted"); }
@@ -104,16 +142,27 @@ internal static class PersistenceFixture
             Replace(keyPath, Protect(key));
             using (var gate = new FileStream(Path.Combine(root, "fixture.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 if (RunChild(token, identity) != 6) throw new Exception("Concurrent reader acquired lock");
-            Replace(journal, JournalContract.Seal(key, Payload(id, "Prepared"), id));
+            Interrupt(token, identity);
+            if (!File.Exists(Path.Combine(root, "pending.tmp")) || !Read(journal, 65040).SequenceEqual(current))
+                throw new Exception("Interrupted replacement changed committed journal");
+            if (RunChild(token, identity) != 0) throw new Exception("Post-termination recovery failed");
+            Replace(journal, previous);
+            if (RunChild(token, identity) != 7) throw new Exception("Stale journal accepted");
+            var corrupt = (byte[])current.Clone();
+            corrupt[^1] ^= 1;
+            Replace(journal, corrupt);
+            if (RunChild(token, identity) != 7) throw new Exception("Corrupt journal accepted");
+            Replace(journal, SequenceContract.Seal(key, 2, JournalContract.Seal(key, Payload(id, "Prepared"), id)));
             if (RunChild(token, identity) != 4) throw new Exception("Unexpected phase accepted");
         }
         finally
         {
             CryptographicOperations.ZeroMemory(key);
-            foreach (var name in new[] { "fixture.key", "fixture.lock", "journal.json" })
+            foreach (var name in new[] { "fixture.key", "fixture.lock", "journal.json", "pending.tmp" })
                 File.Delete(Path.Combine(root, name));
             Directory.Delete(root);
         }
         Console.WriteLine("Independent process persistence fixture checks passed");
+        Console.WriteLine("Interrupted transaction fixture checks passed");
     }
 }

@@ -1,0 +1,84 @@
+using System.Text.Json;
+using System.Security.Cryptography;
+
+internal static class SecurityContract
+{
+    private static readonly HashSet<string> Allowed = new(StringComparer.Ordinal)
+    { "NotepadAI", "PaintCreator", "PaintCocreator", "PaintGenerativeFill" };
+
+    internal static string[] ParsePreview(byte[] input)
+    {
+        if (input.Length is 0 or > 8192) throw new FormatException("Request size");
+        using var doc = JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth = 8 });
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) throw new FormatException("Object required");
+        var fields = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in root.EnumerateObject())
+            if (!fields.Add(field.Name) || field.Name is not ("Schema" or "Action" or "PolicyIds"))
+                throw new FormatException("Unexpected or duplicate field");
+        if (fields.Count != 3 || root.GetProperty("Schema").ValueKind != JsonValueKind.Number ||
+            !root.GetProperty("Schema").TryGetInt32(out int schema) || schema != 1 ||
+            root.GetProperty("Action").ValueKind != JsonValueKind.String ||
+            root.GetProperty("Action").GetString() != "Preview")
+            throw new FormatException("Unsupported request");
+        var ids = root.GetProperty("PolicyIds");
+        if (ids.ValueKind != JsonValueKind.Array || ids.GetArrayLength() is < 1 or > 4)
+            throw new FormatException("Selection size");
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<string>();
+        foreach (var item in ids.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || item.GetString() is not string id ||
+                !Allowed.Contains(id) || !seen.Add(id)) throw new FormatException("Invalid policy");
+            result.Add(id);
+        }
+        return result.ToArray();
+    }
+
+    internal static byte[] Authenticate(byte[] key, byte[] payload)
+    {
+        if (key.Length != 32 || payload.Length is 0 or > 65536) throw new FormatException("Invalid envelope");
+        return HMACSHA256.HashData(key, payload);
+    }
+
+    internal static bool Verify(byte[] key, byte[] payload, byte[] tag) =>
+        tag.Length == 32 && CryptographicOperations.FixedTimeEquals(Authenticate(key, payload), tag);
+}
+
+internal static class Program
+{
+    private static void Reject(string json)
+    {
+        try { SecurityContract.ParsePreview(System.Text.Encoding.UTF8.GetBytes(json)); }
+        catch (FormatException) { return; }
+        catch (JsonException) { return; }
+        throw new Exception("Invalid request accepted");
+    }
+    private static int Main(string[] args)
+    {
+        if (args.Length != 1 || args[0] != "--self-test") return 2;
+        var valid = """{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI","PaintCreator"]}""";
+        var payload = System.Text.Encoding.UTF8.GetBytes(valid);
+        if (SecurityContract.ParsePreview(payload).Length != 2) throw new Exception("Valid request rejected");
+        Reject("""{"Schema":1,"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}""");
+        Reject("""{"Schema":1,"Action":"Apply","PolicyIds":["NotepadAI"]}""");
+        Reject("""{"Schema":1,"Action":"Preview","PolicyIds":["Recall"]}""");
+        Reject("""{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI","NotepadAI"]}""");
+        Reject("""{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"],"Path":"HKLM"}""");
+        Reject("""[{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}]""");
+        var key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            var tag = SecurityContract.Authenticate(key, payload);
+            if (!SecurityContract.Verify(key, payload, tag)) throw new Exception("Authentication failed");
+            payload[0] ^= 1;
+            if (SecurityContract.Verify(key, payload, tag)) throw new Exception("Tampering accepted");
+            payload[0] ^= 1;
+            tag[0] ^= 1;
+            if (SecurityContract.Verify(key, payload, tag)) throw new Exception("Tag tampering accepted");
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+        Console.WriteLine("Security contract self-tests passed (no privileged operations)");
+        return 0;
+    }
+}

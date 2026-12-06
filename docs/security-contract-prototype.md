@@ -1,0 +1,3 @@
+# Security foundation prototype
+
+The .NET 10 console project is a self-test harness only, not a privileged helper. Run `dotnet run --project security/SecurityContract -- --self-test` as a standard user with a trusted .NET 10 SDK. No registry, filesystem provisioning, elevation, IPC or persistent keys are implemented. Strict preview request parsing rejects duplicate and unknown fields and restricts policy IDs. HMAC-SHA256 primitive uses ephemeral test keys; it does not authenticate existing journals. PE-03 and PE-04 are partial; PE-01 and PE-02 remain pending. No installer integration. Do not elevate. Build and runtime verification pending.

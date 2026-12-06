@@ -6,6 +6,7 @@ using System.Reflection;
 internal static class PersistenceFixture
 {
     // Test-only storage. Never use this directory or identity for privileged operations.
+    private static byte[] Protect(byte[] key) => ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser);
     private static void CheckPath(string path)
     {
         for (DirectoryInfo? d = new(path); d != null; d = d.Parent)
@@ -47,8 +48,13 @@ internal static class PersistenceFixture
     {
         var root = Root(token);
         CheckPath(root);
-        using var gate = new FileStream(Path.Combine(root, "fixture.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-        var key = Read(Path.Combine(root, "fixture.key"), 32);
+        FileStream gate;
+        try { gate = new FileStream(Path.Combine(root, "fixture.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException) { return 6; }
+        using var heldGate = gate;
+        byte[] key;
+        try { key = ProtectedData.Unprotect(Read(Path.Combine(root, "fixture.key"), 16384), null, DataProtectionScope.CurrentUser); }
+        catch (CryptographicException) { return 5; }
         try
         {
             if (KeyIdentity.Identify(key) != expectedIdentity) return 3;
@@ -85,15 +91,19 @@ internal static class PersistenceFixture
             var identity = KeyIdentity.Identify(key);
             var journal = Path.Combine(root, "journal.json");
             var keyPath = Path.Combine(root, "fixture.key");
-            WriteNew(keyPath, key);
+            WriteNew(keyPath, Protect(key));
             WriteNew(Path.Combine(root, "fixture.lock"), new byte[] { 0 });
             WriteNew(journal, JournalContract.Seal(key, Payload(id, "Prepared"), id));
             Replace(journal, JournalContract.Seal(key, Payload(id, "IntentRecorded"), id));
             if (RunChild(token, identity) != 0) throw new Exception("Independent process recovery failed");
             var wrong = RandomNumberGenerator.GetBytes(32);
-            try { Replace(keyPath, wrong); if (RunChild(token, identity) != 3) throw new Exception("Key substitution accepted"); }
+            try { Replace(keyPath, Protect(wrong)); if (RunChild(token, identity) != 3) throw new Exception("Key substitution accepted"); }
             finally { CryptographicOperations.ZeroMemory(wrong); }
-            Replace(keyPath, key);
+            Replace(keyPath, new byte[] { 1, 2, 3 });
+            if (RunChild(token, identity) != 5) throw new Exception("Corrupt protected key accepted");
+            Replace(keyPath, Protect(key));
+            using (var gate = new FileStream(Path.Combine(root, "fixture.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                if (RunChild(token, identity) != 6) throw new Exception("Concurrent reader acquired lock");
             Replace(journal, JournalContract.Seal(key, Payload(id, "Prepared"), id));
             if (RunChild(token, identity) != 4) throw new Exception("Unexpected phase accepted");
         }

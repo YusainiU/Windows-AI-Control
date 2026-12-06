@@ -83,6 +83,7 @@ internal static class Program
         StorageInspection.SelfTest();
         KeyIdentity.SelfTest();
         PersistenceFixture.SelfTest();
+        SequenceContract.SelfTest();
         Console.WriteLine("Security contract self-tests passed (no privileged operations)");
         return 0;
     }

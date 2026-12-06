@@ -1,0 +1,109 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Diagnostics;
+using System.Reflection;
+
+internal static class PersistenceFixture
+{
+    // Test-only storage. Never use this directory or identity for privileged operations.
+    private static void CheckPath(string path)
+    {
+        for (DirectoryInfo? d = new(path); d != null; d = d.Parent)
+            if (!d.Exists || (d.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Missing or redirected directory");
+    }
+    private static byte[] Read(string path, int max)
+    {
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("Redirected file");
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        if (stream.Length <= 0 || stream.Length > max) throw new IOException("Invalid file length");
+        var data = new byte[(int)stream.Length];
+        stream.ReadExactly(data);
+        return data;
+    }
+    private static void WriteNew(string path, byte[] bytes)
+    {
+        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        stream.Write(bytes);
+        stream.Flush(true);
+    }
+    private static void Replace(string path, byte[] bytes)
+    {
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        WriteNew(temp, bytes);
+        try { File.Move(temp, path, true); }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+    private static string Root(string token)
+    {
+        if (!Guid.TryParseExact(token, "N", out var id) || id == Guid.Empty) throw new FormatException("Invalid fixture token");
+        return Path.Combine(Path.GetTempPath(), "wac-persistence-" + id.ToString("N"));
+    }
+    private static byte[] Payload(Guid id, string phase) => JsonSerializer.SerializeToUtf8Bytes(new {
+        Schema = 1, Id = id, SimulationOnly = true,
+        Rows = new[] { new { PolicyId = "NotepadAI", Before = new { Exists = false, Kind = (string?)null, Value = (int?)null }, Phase = phase } }
+    });
+    internal static int Child(string token, string expectedIdentity)
+    {
+        var root = Root(token);
+        CheckPath(root);
+        using var gate = new FileStream(Path.Combine(root, "fixture.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var key = Read(Path.Combine(root, "fixture.key"), 32);
+        try
+        {
+            if (KeyIdentity.Identify(key) != expectedIdentity) return 3;
+            var id = Guid.ParseExact(token, "N");
+            var payload = JournalContract.Open(key, Read(Path.Combine(root, "journal.json"), 100000), id);
+            using var doc = JsonDocument.Parse(payload);
+            return doc.RootElement.GetProperty("Rows")[0].GetProperty("Phase").GetString() == "IntentRecorded" ? 0 : 4;
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+    private static int RunChild(string token, string identity)
+    {
+        var info = new ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException()) { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            info.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+        info.ArgumentList.Add("--fixture-read");
+        info.ArgumentList.Add(token);
+        info.ArgumentList.Add(identity);
+        using var process = Process.Start(info) ?? throw new InvalidOperationException("Child start failed");
+        if (!process.WaitForExit(30000)) { process.Kill(true); process.WaitForExit(); throw new TimeoutException(); }
+        return process.ExitCode;
+    }
+    internal static void SelfTest()
+    {
+        var id = Guid.NewGuid();
+        var token = id.ToString("N");
+        var root = Root(token);
+        if (Directory.Exists(root)) throw new IOException("Fixture already exists");
+        Directory.CreateDirectory(root);
+        var key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            CheckPath(root);
+            var identity = KeyIdentity.Identify(key);
+            var journal = Path.Combine(root, "journal.json");
+            var keyPath = Path.Combine(root, "fixture.key");
+            WriteNew(keyPath, key);
+            WriteNew(Path.Combine(root, "fixture.lock"), new byte[] { 0 });
+            WriteNew(journal, JournalContract.Seal(key, Payload(id, "Prepared"), id));
+            Replace(journal, JournalContract.Seal(key, Payload(id, "IntentRecorded"), id));
+            if (RunChild(token, identity) != 0) throw new Exception("Independent process recovery failed");
+            var wrong = RandomNumberGenerator.GetBytes(32);
+            try { Replace(keyPath, wrong); if (RunChild(token, identity) != 3) throw new Exception("Key substitution accepted"); }
+            finally { CryptographicOperations.ZeroMemory(wrong); }
+            Replace(keyPath, key);
+            Replace(journal, JournalContract.Seal(key, Payload(id, "Prepared"), id));
+            if (RunChild(token, identity) != 4) throw new Exception("Unexpected phase accepted");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+            foreach (var name in new[] { "fixture.key", "fixture.lock", "journal.json" })
+                File.Delete(Path.Combine(root, name));
+            Directory.Delete(root);
+        }
+        Console.WriteLine("Independent process persistence fixture checks passed");
+    }
+}

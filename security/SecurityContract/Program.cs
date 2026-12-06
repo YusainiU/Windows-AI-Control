@@ -56,6 +56,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
+        if (args.Length == 3 && args[0] == "--fixture-read") return PersistenceFixture.Child(args[1], args[2]);
         if (args.Length != 1 || args[0] != "--self-test") return 2;
         var valid = """{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI","PaintCreator"]}""";
         var payload = System.Text.Encoding.UTF8.GetBytes(valid);
@@ -81,6 +82,7 @@ internal static class Program
         JournalContract.SelfTest();
         StorageInspection.SelfTest();
         KeyIdentity.SelfTest();
+        PersistenceFixture.SelfTest();
         Console.WriteLine("Security contract self-tests passed (no privileged operations)");
         return 0;
     }

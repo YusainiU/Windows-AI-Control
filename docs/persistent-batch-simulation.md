@@ -1,0 +1,3 @@
+# Persistent batch fixture
+
+Separate simulation coordinator persists original snapshots and ordered intent/verification phases, using the existing single-policy state machine. Recovery reloads snapshots and returns reverse-order proposals from supplied observations. SHA-256 detects accidental payload corruption, not malicious edits. Explicit replacement backups and exclusive cooperating-process lock are used. Tests reload the module, not a separate process or actual reboot. Recovery is planning only; rollback completion is not persisted. JSON parser duplicate-key handling, strict scalar typing, authenticated storage, retention, filesystem races and power-loss durability remain unresolved. Never elevate or use as a trusted journal. GUI Apply remains disabled.

@@ -39,7 +39,11 @@ function Invoke-ControlJournalSimulation {
   $bytes=[Text.Encoding]::UTF8.GetBytes(($record|ConvertTo-Json -Compress))
   $stream=[IO.File]::Open($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
   try{$stream.Write($bytes,0,$bytes.Length);$stream.Flush($true)}finally{$stream.Dispose()}
-  if(Test-Path -LiteralPath $path){[IO.File]::Replace($temp,$path,$null)}else{[IO.File]::Move($temp,$path)}
+  if(Test-Path -LiteralPath $path){
+   $backup=Join-Path $root ('simulation-previous-'+[guid]::NewGuid()+'.json')
+   Assert-ControlNewPath $backup
+   [IO.File]::Replace($temp,$path,$backup)
+  }else{[IO.File]::Move($temp,$path)}
   return [pscustomobject]@{Record=$record;Interrupted=($record.Phase -in @('IntentRecorded','RecoveryRequired'));WriteAllowed=$false}
  }finally{$lock.Dispose()}
 }

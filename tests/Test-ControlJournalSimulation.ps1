@@ -9,6 +9,10 @@ try{
  if($r.Record.Phase -ne 'Prepared' -or $r.WriteAllowed){throw 'Prepare failed'}
  $r=Invoke-ControlJournalSimulation $dir RecordIntent $id
  if(!$r.Interrupted){throw 'Intent detection failed'}
+ $previous=@(Get-ChildItem -LiteralPath $dir -Filter 'simulation-previous-*.json' -File)
+ if($previous.Count -ne 1){throw 'Previous journal not retained'}
+ $prior=Get-Content -LiteralPath $previous[0].FullName -Raw | ConvertFrom-Json
+ if($prior.Phase -ne 'Prepared' -or $prior.Id -ne $id.ToString()){throw 'Previous journal mismatch'}
  $r=Invoke-ControlJournalSimulation $dir Inspect
  if(!$r.Interrupted -or $r.Record.Id -ne $id.ToString()){throw 'Persistent inspection failed'}
  $rejected=$false

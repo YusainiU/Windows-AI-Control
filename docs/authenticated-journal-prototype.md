@@ -1,0 +1,3 @@
+# Authenticated simulation journal prototype
+
+Strict nested schema validation, expected transaction identity, policy allowlist, ordered phases and HMAC authenticated envelopes with domain separation. Self-tests cover round trip, wrong key, foreign identity, duplicate schema, invalid no-change, unsupported policy and altered tag. Run the existing .NET self-test command. The effective payload ceiling includes the domain prefix within the existing HMAC 65536-byte limit. No persistent keys, ACL inspection, protected storage, replay prevention, durable writes or registry integration. Simulation only. Build and runtime verification pending. PE-01/02 remain pending; PE-03/04 partial.

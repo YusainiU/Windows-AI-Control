@@ -78,6 +78,7 @@ internal static class Program
             if (SecurityContract.Verify(key, payload, tag)) throw new Exception("Tag tampering accepted");
         }
         finally { CryptographicOperations.ZeroMemory(key); }
+        JournalContract.SelfTest();
         Console.WriteLine("Security contract self-tests passed (no privileged operations)");
         return 0;
     }

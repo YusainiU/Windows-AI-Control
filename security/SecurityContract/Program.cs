@@ -86,6 +86,8 @@ internal static class Program
         KeyIdentity.SelfTest();
         PersistenceFixture.SelfTest();
         SequenceContract.SelfTest();
+        BoundaryFixture.SelfTest();
+        HelperPlan.SelfTest();
         Console.WriteLine("Security contract self-tests passed (no privileged operations)");
         return 0;
     }

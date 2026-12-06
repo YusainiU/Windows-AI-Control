@@ -25,6 +25,7 @@ internal static class PersistenceFixture
     {
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("Redirected file");
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        BoundaryFixture.Inspect(stream.SafeFileHandle);
         if (stream.Length <= 0 || stream.Length > max) throw new IOException("Invalid file length");
         var data = new byte[(int)stream.Length];
         stream.ReadExactly(data);
@@ -66,9 +67,12 @@ internal static class PersistenceFixture
         try { gate = new FileStream(Path.Combine(root, "fixture.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException) { return 6; }
         using var heldGate = gate;
+        try { BoundaryFixture.Inspect(gate.SafeFileHandle); }
+        catch (IOException) { return 8; }
         byte[] key;
         try { key = ProtectedData.Unprotect(Read(Path.Combine(root, "fixture.key"), 16384), null, DataProtectionScope.CurrentUser); }
         catch (CryptographicException) { return 5; }
+        catch (IOException) { return 8; }
         try
         {
             if (KeyIdentity.Identify(key) != expectedIdentity) return 3;
@@ -216,6 +220,11 @@ internal static class PersistenceFixture
             if (RunChild(token, identity) != 4) throw new Exception("Paired replay limitation fixture changed");
             Replace(journal, current);
             Replace(checkpointPath, checkpoint);
+            var alias = Path.Combine(root, "pending.tmp");
+            if (!BoundaryFixture.CreateHardLink(alias, journal, IntPtr.Zero))
+                throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+            try { if (RunChild(token, identity) != 7) throw new Exception("Hard-linked journal accepted"); }
+            finally { File.Delete(alias); }
             var unexpected = Path.Combine(root, "unexpected.txt");
             WriteNew(unexpected, new byte[] { 1 });
             try { if (RunChild(token, identity) != 8) throw new Exception("Unexpected file accepted"); }

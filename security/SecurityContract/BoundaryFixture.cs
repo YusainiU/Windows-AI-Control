@@ -14,7 +14,7 @@ internal static class BoundaryFixture
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInfoNative info);
-    private static (uint Volume, ulong Index) Inspect(SafeFileHandle handle)
+    internal static (uint Volume, ulong Index) Inspect(SafeFileHandle handle)
     {
         if (!GetFileInformationByHandle(handle, out var info))
             throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -24,7 +24,7 @@ internal static class BoundaryFixture
     }
     [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool CreateHardLink(string link, string existing, IntPtr reserved);
+    internal static extern bool CreateHardLink(string link, string existing, IntPtr reserved);
     internal static void SelfTest()
     {
         var root = Directory.CreateTempSubdirectory("wac-boundary-");

@@ -14,9 +14,10 @@ internal static class DirectoryBoundary
     // without delete sharing. This is not yet handle-relative ancestor traversal.
     internal static SafeFileHandle Open(string path)
     {
-        const uint readAttributes = 0x80, shareReadWrite = 3, openExisting = 3;
+        // Attribute-only access does not participate in normal read/write/delete sharing checks.
+        const uint readAttributes = 0x80, listDirectory = 0x1, shareReadWrite = 3, openExisting = 3;
         const uint backupSemantics = 0x02000000, openReparsePoint = 0x00200000;
-        var handle = OpenNative(path, readAttributes, shareReadWrite, IntPtr.Zero,
+        var handle = OpenNative(path, readAttributes | listDirectory, shareReadWrite, IntPtr.Zero,
             openExisting, backupSemantics | openReparsePoint, IntPtr.Zero);
         if (handle.IsInvalid)
         {

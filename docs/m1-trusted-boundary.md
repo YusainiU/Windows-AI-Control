@@ -1,0 +1,5 @@
+# M1 trusted boundary: first integration gate
+
+Native directory handle opens final component with OPEN_REPARSE_POINT and BACKUP_SEMANTICS, no delete sharing; checks actual handle attributes. Temporary junction fixture checks native and path preflight rejection and ordinary directory rename blocking. No production paths or ACLs modified. Requires local junction-capable filesystem. No handle-relative ancestor traversal; intermediate components can still redirect. Do not use as a privileged boundary.
+
+Production gate: signed administrator-installed helper, fixed protected ProgramData root, handle-relative traversal and ACL verification, protected key lifecycle, independent checkpoint trust, authenticated IPC with caller identity and explicit authorization, disposable Windows acceptance tests. None of these production gates is satisfied by this fixture. Never elevate checkout or per-user executable. Registry writes remain disabled. M1-04/05 initial fixture only; M1-01/02/03/06/07/08/09 pending; M1-10 partial. Native and CI verification pending.

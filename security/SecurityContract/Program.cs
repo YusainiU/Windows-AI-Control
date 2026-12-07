@@ -92,6 +92,7 @@ internal static class Program
         HelperCommand.SelfTest();
         StoragePreflight.SelfTest();
         RecoveryDecision.SelfTest();
+        DirectoryBoundary.SelfTest();
         Console.WriteLine("Security contract self-tests passed (no privileged operations)");
         return 0;
     }

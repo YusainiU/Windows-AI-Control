@@ -1,0 +1,3 @@
+# Registry execution validation
+
+The batch engine now accepts an internal store abstraction. An explicit --registry-fixture-test runs actual DWORD writes, deletion, verification and reverse recovery under a random disposable HKCU Software key, never the production policy keys. Cleanup uses nonrecursive deletion; abrupt termination can leave a test key. CI runs this on hosted Windows only. Normal self-test and preview remain read-only with respect to registry. Journal/checkpoint state is still in memory; no protected installation, durable recovery, or production Apply authorization. Do not run this fixture on a primary PC unless explicitly needed.

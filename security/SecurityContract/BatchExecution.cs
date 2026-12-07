@@ -4,15 +4,20 @@ using System.Text.Json;
 internal static class BatchExecution
 {
     // Deliberately isolated backend: no live registry writer is reachable.
-    private sealed class Fixture
+    private interface IStore
+    {
+        int? Read(string id);
+        void Write(string id, int? value);
+    }
+    private sealed class Fixture : IStore
     {
         internal readonly Dictionary<string, int?> Values = new(StringComparer.Ordinal);
-        internal int? Read(string id) => Values[id];
-        internal void Write(string id, int? value) => Values[id] = value;
+        public int? Read(string id) => Values[id];
+        public void Write(string id, int? value) => Values[id] = value;
     }
     private sealed record Entry(string PolicyId, int? Before, string Phase);
     private sealed record Result(string Status, byte[] Journal, byte[] Checkpoint, CheckpointTrust.Anchor Anchor);
-    private static Result Execute(Fixture store, string[] ids, byte[] key, int failAt = -1)
+    private static Result Execute(IStore store, string[] ids, byte[] key, int failAt = -1)
     {
         if (ids.Length is < 1 or > 4 || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
             throw new FormatException("Invalid batch");
@@ -54,7 +59,7 @@ internal static class BatchExecution
         }
         return result with { Status = "Verified" };
     }
-    private static string[] Recover(Fixture store, byte[] key, Result result, CheckpointTrust.Anchor trusted)
+    private static string[] Recover(IStore store, byte[] key, Result result, CheckpointTrust.Anchor trusted)
     {
         if (CheckpointTrust.Inspect(key, trusted, result.Journal, result.Checkpoint) != "ConsistentOnly")
             throw new InvalidOperationException("Untrusted recovery");
@@ -74,6 +79,71 @@ internal static class BatchExecution
             decisions.Add(store.Read(id) == before ? "Restored" : "RecoveryRequired");
         }
         return decisions.ToArray();
+    }
+    // Real registry I/O, restricted to a newly created disposable HKCU test key.
+    // No production policy paths are writable through this backend.
+    private sealed class RegistryFixture : IStore, IDisposable
+    {
+        private readonly string path = @"Software\WindowsAIControl-Test-" + Guid.NewGuid().ToString("N");
+        private readonly Microsoft.Win32.RegistryKey hive;
+        private readonly Microsoft.Win32.RegistryKey key;
+        internal RegistryFixture()
+        {
+            hive = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.CurrentUser, Microsoft.Win32.RegistryView.Registry64);
+            try
+            {
+                if (hive.OpenSubKey(path) is { } existing)
+                {
+                    existing.Dispose();
+                    throw new InvalidOperationException("Fixture already exists");
+                }
+                key = hive.CreateSubKey(path, true) ?? throw new IOException("Fixture creation failed");
+            }
+            catch { hive.Dispose(); throw; }
+        }
+        public int? Read(string id)
+        {
+            HelperPlan.Resolve(id);
+            if (!key.GetValueNames().Contains(id, StringComparer.OrdinalIgnoreCase)) return null;
+            if (key.GetValueKind(id) != Microsoft.Win32.RegistryValueKind.DWord ||
+                key.GetValue(id) is not int value) throw new InvalidOperationException("Unexpected registry type");
+            return value;
+        }
+        public void Write(string id, int? value)
+        {
+            HelperPlan.Resolve(id);
+            if (value.HasValue) key.SetValue(id, value.Value, Microsoft.Win32.RegistryValueKind.DWord);
+            else key.DeleteValue(id, false);
+            key.Flush();
+        }
+        public void Dispose()
+        {
+            key.Dispose();
+            try { hive.DeleteSubKey(path, true); }
+            finally { hive.Dispose(); }
+        }
+    }
+    internal static void RegistrySelfTest()
+    {
+        byte[] key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            using var store = new RegistryFixture();
+            string[] ids = ["NotepadAI", "PaintCreator", "PaintCocreator", "PaintGenerativeFill"];
+            store.Write(ids[0], 0);
+            store.Write(ids[2], 1);
+            var result = Execute(store, ids, key);
+            if (result.Status != "Verified" || ids.Any(id => store.Read(id) != 1))
+                throw new Exception("Registry fixture apply failed");
+            store.Write(ids[3], 2);
+            var recovery = Recover(store, key, result, result.Anchor);
+            if (!recovery.SequenceEqual(new[] { "Conflict", "Restored", "Restored" }) ||
+                store.Read(ids[0]) != 0 || store.Read(ids[1]) is not null ||
+                store.Read(ids[2]) != 1 || store.Read(ids[3]) != 2)
+                throw new Exception("Registry fixture recovery failed");
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+        Console.WriteLine("Disposable HKCU registry execution and recovery checks passed");
     }
     internal static void SelfTest()
     {

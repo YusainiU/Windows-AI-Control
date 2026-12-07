@@ -40,3 +40,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Published preview failed' }
           $result = $response | ConvertFrom-Json
           if ($result.Status -cne 'PreviewOnly' -or $result.WriteAllowed -isnot [bool] -or $result.WriteAllowed -or @($result.Rows).Count -ne 1) { throw 'Invalid published response' }
+
+      - name: Disposable registry execution and recovery
+        shell: pwsh
+        run: |
+          & ./native-preview/SecurityContract.exe --registry-fixture-test
+          if ($LASTEXITCODE -ne 0) { throw 'Registry fixture failed' }

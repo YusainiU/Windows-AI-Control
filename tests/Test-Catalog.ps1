@@ -137,3 +137,5 @@ if(!$gui.Contains('Standard-user beta (limited audit)')){throw 'Limited audit mo
 foreach($policy in $p){if(!$gui.Contains("  "+$policy.Id+"='")){throw "Missing friendly name: $($policy.Id)"}}
 foreach($name in @('HomeScan','AdvancedMode','AdvancedPolicies','AdvancedRecovery','AdvancedReports','AdvancedHealth')){if(!$gui.Contains('Name="'+$name+'"')){throw "Missing beginner navigation: $name"}}
 Write-Host 'Beginner navigation and friendly policy name checks passed'
+
+if(!$gui.Contains('Name="NativePreview"') -or !$gui.Contains('scripts/Preview-NativeTransaction.ps1')){throw 'Native preview integration missing'}

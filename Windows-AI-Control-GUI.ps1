@@ -36,6 +36,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBox Name="Search" Width="140" AutomationProperties.Name="Search policies" Margin="3" ToolTip="Filter policy names or profiles"/><Button Name="Refresh" Content="Refresh" Padding="10,7" Margin="3"/><Button Name="Audit" Content="Audit all" ToolTip="Scan all policies and components, regardless of selected rows" Padding="14,7" Margin="3"/>
 <Button Name="Check" Content="Check profile" Padding="14,7" Margin="3"/>
 <Button Name="Preview" Content="Preview changes" Padding="14,7" Margin="3"/>
+<Button Name="NativePreview" Content="Native preview (development)" Padding="14,7" Margin="3" ToolTip="Read-only preview for four supported policies; requires local Release build"/>
 <Button Name="Apply" Content="Apply changes" Padding="14,7" Margin="3"/>
 </WrapPanel>
 <TextBlock DockPanel.Dock="Bottom" Text="Choose Custom and tick eligible policies. Audit all ignores selection. Actual policy changes remain disabled." TextWrapping="Wrap" Margin="0,10,0,0"/>
@@ -446,4 +447,30 @@ $window.FindName('RunCompatibility').Add_Click({Invoke-UiSafe {
  $review=@($rows|Where-Object {$_.State -match 'review|blocked|unavailable'}).Count
  $window.FindName('CompatibilitySummary').Text="$($rows.Count) observations; $review require review or are unavailable. No settings changed."
 }})
+$window.FindName('NativePreview').Add_Click({Invoke-UiSafe {
+ if($desktopAdmin){throw 'Use the standard-user desktop for native preview.'}
+ if($script:worker){throw 'Wait for the current operation to finish.'}
+ if([string]$window.FindName('Profile').SelectedItem.Content -ne 'Custom'){throw 'Choose Custom and select one to four supported policies.'}
+ $ids=@($catalog|Where-Object {!$_.Review -and $script:customIds.ContainsKey($_.Id)}|ForEach-Object {$_.Id})
+ $allowed=@('NotepadAI','PaintCreator','PaintCocreator','PaintGenerativeFill')
+ if(!$ids.Count -or @($ids|Where-Object {$_ -cnotin $allowed}).Count){throw 'Select only Notepad AI or the three Paint AI policies.'}
+ $result=& (Join-Path $PSScriptRoot 'scripts/Preview-NativeTransaction.ps1') -PolicyId $ids
+ $rows=@(foreach($row in $result.Rows){
+  $policy=$catalog|Where-Object {$_.Id -ceq $row.PolicyId}|Select-Object -First 1
+  [pscustomobject]@{FriendlyName=(Get-FriendlyPolicyName $row.PolicyId);Current=if($null -eq $row.Before){if($row.Status -eq 'WouldCreate'){'Absent'}else{'Unknown'}}else{[string]$row.Before};Target=$row.Desired;Outcome=$row.Status;Category=if($row.Status -eq 'NoChange'){'Match'}elseif($row.Status -eq 'Blocked'){'Review'}else{'Different'};Name=$policy.Name;Path=$policy.Path;Description='Native read-only transaction preview';Compatibility=$policy.Compatibility;Source=$policy.Source}
+ })
+ $script:resultHtml=$null
+ $window.FindName('OpenResult').IsEnabled=$false
+ $window.FindName('ResultTitle').Text='Native transaction preview'
+ $window.FindName('ResultSummary').Text="$($rows.Count) selected policies. No settings changed. Apply remains disabled."
+ $window.FindName('ResultWarnings').Text='Registry configuration is not proof of enforcement. Development helper only.'
+ $window.FindName('ResultPolicies').ItemsSource=$rows
+ $window.FindName('Components').ItemsSource=$null
+ $window.FindName('ComponentSummary').Text='No component scan performed.'
+ $window.FindName('Results').Text=($result|ConvertTo-Json -Depth 6)
+ $window.FindName('Tabs').SelectedIndex=4
+}})
+$nativeHelper=Join-Path $PSScriptRoot 'security\SecurityContract\bin\Release\net10.0-windows\SecurityContract.exe'
+$window.FindName('NativePreview').IsEnabled=(!$desktopAdmin -and (Test-Path -LiteralPath $nativeHelper -PathType Leaf))
+
 $null=$window.ShowDialog()

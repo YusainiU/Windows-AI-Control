@@ -103,6 +103,7 @@ internal static class Program
         CheckpointTrust.SelfTest();
         ReadOnlyRegistry.SelfTest();
         TransactionEngine.SelfTest();
+        BatchExecution.SelfTest();
         Console.WriteLine("Security contract self-tests passed (no privileged operations)");
         return 0;
     }

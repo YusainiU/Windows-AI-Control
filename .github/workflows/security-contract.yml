@@ -23,3 +23,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Helper failed' }
           $parsed = $result | ConvertFrom-Json
           if ($parsed.Status -ne 'PreviewOnly' -or $parsed.WriteAllowed -ne $false -or @($parsed.Rows).Count -ne 4) { throw 'Invalid preview' }
+
+      - name: Publish self-contained native preview
+        shell: pwsh
+        run: |
+          dotnet publish security/SecurityContract -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o native-preview
+          if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
+          & ./native-preview/SecurityContract.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Published helper failed' }

@@ -16,6 +16,11 @@ if($PSCmdlet.ShouldProcess($dest,'Install reviewed local copy')){
  Assert-ControlTree (Join-Path $root $name)
  Copy-Item -LiteralPath (Join-Path $root $name) -Destination $stage -Recurse -ErrorAction Stop
  }
+ $native=Join-Path $root 'native-preview'
+ if(Test-Path -LiteralPath $native){
+  Assert-ControlTree $native
+  Copy-Item -LiteralPath $native -Destination $stage -Recurse -ErrorAction Stop
+ }
  Assert-ControlTree $stage
  & (Join-Path $stage 'tests/Test-Catalog.ps1')
  Set-Content -LiteralPath (Join-Path $stage '.windows-ai-control-install') -Value 'WindowsAIControl-v1'

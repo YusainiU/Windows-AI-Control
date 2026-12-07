@@ -1,0 +1,3 @@
+# Native preview packaging
+
+Consumer EXE build publishes a self-contained win-x64 helper from archived source, tests it and records its SHA256 in build metadata. Setup carries native-preview into standard-user installation; ZIP/source installs may omit it. GUI and bridge prefer packaged helper when present. No .NET runtime installation required for this published helper. Installer now targets x64-compatible Windows. Hash is build provenance, not publisher authentication. No elevation or production registry writes; never use this user-writable binary as privileged helper. CI publish and native installer acceptance pending.

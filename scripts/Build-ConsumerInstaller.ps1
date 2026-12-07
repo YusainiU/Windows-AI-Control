@@ -29,12 +29,21 @@ $archive=Join-Path $out 'source.zip'
 & git -C $root archive --format=zip "--output=$archive" $commit
 if($LASTEXITCODE -ne 0){throw 'Source archive failed'}
 Expand-Archive -LiteralPath $archive -DestinationPath $stage
+$native=Join-Path $stage 'native-preview'
+& dotnet publish (Join-Path $stage 'security/SecurityContract') -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o $native
+if($LASTEXITCODE -ne 0){throw 'Native preview publish failed'}
+Assert-ControlTree $native
+$helper=Join-Path $native 'SecurityContract.exe'
+if(!(Test-Path -LiteralPath $helper -PathType Leaf)){throw 'Published helper missing'}
+& $helper --self-test
+if($LASTEXITCODE -ne 0){throw 'Published helper tests failed'}
+$nativeHash=(Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash
 Assert-ControlTree $stage
 & $compilerPath "/O$out" (Join-Path $stage 'installer/Windows-AI-Control.iss')
 if($LASTEXITCODE -ne 0){throw 'Installer compilation failed.'}
 $file=Join-Path $out 'Windows-AI-Control-Setup.exe'
 $hash=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  Windows-AI-Control-Setup.exe"|Set-Content -LiteralPath (Join-Path $out 'Windows-AI-Control-Setup.sha256') -Encoding ASCII
-$metadata=[pscustomobject]@{Version=$version;Commit=$commit;Installer=$file;SHA256=$hash;CompilerVersion=(Get-Item -LiteralPath $compilerPath).VersionInfo.FileVersion;CompilerSHA256=(Get-FileHash -LiteralPath $compilerPath).Hash}
+$metadata=[pscustomobject]@{Version=$version;Commit=$commit;Installer=$file;SHA256=$hash;NativePreviewSHA256=$nativeHash;NativePreviewRuntime='win-x64';CompilerVersion=(Get-Item -LiteralPath $compilerPath).VersionInfo.FileVersion;CompilerSHA256=(Get-FileHash -LiteralPath $compilerPath).Hash}
 $metadata|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $out 'build-metadata.json') -Encoding UTF8
 $metadata

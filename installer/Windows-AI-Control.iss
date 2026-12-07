@@ -9,6 +9,7 @@ VersionInfoProductVersion=0.1.0.2
 SetupLogging=yes
 DefaultDirName={localappdata}\Windows-AI-Control-Setup
 PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
 CreateAppDir=no
 Uninstallable=no
 DisableDirPage=yes
@@ -32,6 +33,7 @@ Source: "..\modules\*"; DestDir: "{tmp}\wac\modules"; Flags: recursesubdirs crea
 Source: "..\scripts\*"; DestDir: "{tmp}\wac\scripts"; Flags: recursesubdirs createallsubdirs deleteafterinstall
 Source: "..\tests\*"; DestDir: "{tmp}\wac\tests"; Flags: recursesubdirs createallsubdirs deleteafterinstall
 Source: "..\docs\*"; DestDir: "{tmp}\wac\docs"; Flags: recursesubdirs createallsubdirs deleteafterinstall
+Source: "..\native-preview\*"; DestDir: "{tmp}\wac\native-preview"; Flags: recursesubdirs createallsubdirs deleteafterinstall
 [Code]
 function InitializeSetup(): Boolean;
 begin

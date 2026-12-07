@@ -471,6 +471,8 @@ $window.FindName('NativePreview').Add_Click({Invoke-UiSafe {
  $window.FindName('Tabs').SelectedIndex=4
 }})
 $nativeHelper=Join-Path $PSScriptRoot 'security\SecurityContract\bin\Release\net10.0-windows\SecurityContract.exe'
+$packagedNative=Join-Path $PSScriptRoot 'native-preview\SecurityContract.exe'
+if(Test-Path -LiteralPath $packagedNative -PathType Leaf){$nativeHelper=$packagedNative}
 $window.FindName('NativePreview').IsEnabled=(!$desktopAdmin -and (Test-Path -LiteralPath $nativeHelper -PathType Leaf))
 
 $null=$window.ShowDialog()

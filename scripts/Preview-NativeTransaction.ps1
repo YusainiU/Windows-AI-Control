@@ -12,6 +12,8 @@ if ($PolicyId.Count -lt 1 -or $PolicyId.Count -gt 4 -or
 }
 $root = Split-Path $PSScriptRoot -Parent
 $helper = Join-Path $root 'security\SecurityContract\bin\Release\net10.0-windows\SecurityContract.exe'
+$packagedNative=Join-Path $root 'native-preview\SecurityContract.exe'
+if(Test-Path -LiteralPath $packagedNative -PathType Leaf){$helper=$packagedNative}
 if (-not (Test-Path -LiteralPath $helper -PathType Leaf)) {
     throw 'Build the native helper in Release configuration first.'
 }

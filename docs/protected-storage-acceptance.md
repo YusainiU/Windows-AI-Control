@@ -1,0 +1,3 @@
+# Protected storage acceptance
+
+Explicit CI-only command creates a random temporary directory with an administrator/SYSTEM-only ACL at creation, checks its handle-bound descriptor, persists a machine-DPAPI-protected random key and reopens it through the retained directory handle. Requires elevated disposable Windows runner. Normal preview and self-test do not invoke this command. Machine DPAPI does not protect against other local users who can obtain the ciphertext; ACL protection is essential. This acceptance fixture does not establish trusted production ancestors, independently persistent checkpoint trust, file ACL verification, or privileged helper authorization. No production provisioning or policy writes. Abrupt termination may leave the temporary directory.

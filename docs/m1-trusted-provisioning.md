@@ -1,0 +1,3 @@
+# M1.2D read-only installation contracts
+
+Native known folder DEFAULT_PATH/DONT_VERIFY resolution, no creation; process-only environment substitution fixture. Proposed protected storage SDDL grants SYSTEM and Administrators inheritable full control, administrator owner. No ACL applied. RSA-PSS SHA-256 manifest fixture verifies exact signed bytes with domain separation and strict schema; ephemeral test keys only. No production trust anchor, version/replay policy, publisher certification or provisioning. Readiness command reports candidate locations and always Blocked/WriteAllowed false; it does not inspect existing installations or authorize execution. Native/CI validation pending. Privileged installation acceptance requires disposable Windows environment.

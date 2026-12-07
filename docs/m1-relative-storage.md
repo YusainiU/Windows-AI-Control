@@ -1,0 +1,3 @@
+# M1.2 relative storage fixture
+
+NtCreateFile opens a single restricted ASCII child name relative to a retained directory handle, with no delete sharing and final reparse rejection. Native fixture compares nested directory identity with direct open and rejects junction, parent traversal, multi-component input and missing child. This is not a complete trusted root traversal: the initial anchor is opened by path, ACL checks are not handle-bound, no production provisioning or executable installation exists. No privileged operations. M1.2-01/02/03/09/10 partial fixtures; remaining requirements pending. Native and CI verification pending.

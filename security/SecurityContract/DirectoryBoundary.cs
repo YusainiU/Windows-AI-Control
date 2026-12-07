@@ -35,6 +35,7 @@ internal static class DirectoryBoundary
         var target = Path.Combine(root.FullName, "target");
         var junction = Path.Combine(root.FullName, "junction");
         Directory.CreateDirectory(target);
+        Directory.CreateDirectory(Path.Combine(target, "nested"));
         try
         {
             using (var handle = Open(target))
@@ -70,15 +71,29 @@ internal static class DirectoryBoundary
             try { using var handle = Open(junction); }
             catch (IOException) { rejected = true; }
             if (!rejected) throw new Exception("Junction accepted");
+            using (var anchor = Open(root.FullName))
+            {
+                using var ordinary = RelativeDirectory.Open(anchor, "target");
+                using var nested = RelativeDirectory.Open(ordinary, "nested");
+                using var direct = Open(Path.Combine(target, "nested"));
+                if (BoundaryFixture.InspectDirectory(nested) != BoundaryFixture.InspectDirectory(direct))
+                    throw new Exception("Relative directory identity mismatch");
+                RelativeDirectory.Reject(() => RelativeDirectory.Open(anchor, "junction"));
+                RelativeDirectory.Reject(() => RelativeDirectory.Open(anchor, ".."));
+                RelativeDirectory.Reject(() => RelativeDirectory.Open(anchor, @"target\nested"));
+                RelativeDirectory.Reject(() => RelativeDirectory.Open(anchor, "missing"));
+            }
             if (StoragePreflight.Inspect(new DirectoryInfo(junction))[0].Status != "Redirected")
                 throw new Exception("Preflight accepted junction");
         }
         finally
         {
             if (Directory.Exists(junction)) Directory.Delete(junction, false);
+            Directory.Delete(Path.Combine(target, "nested"), false);
             Directory.Delete(target, false);
             root.Delete(false);
         }
         Console.WriteLine("Native directory handle and junction rejection checks passed");
+        Console.WriteLine("Handle-relative directory traversal fixture checks passed");
     }
 }

@@ -22,13 +22,14 @@ internal static class BoundaryFixture
             throw new IOException("Unexpected file type or link count");
         return (info.Volume, ((ulong)info.IndexHigh << 32) | info.IndexLow);
     }
-    internal static void InspectDirectory(SafeFileHandle handle)
+    internal static (uint Volume, ulong Index) InspectDirectory(SafeFileHandle handle)
     {
         if (!GetFileInformationByHandle(handle, out var info))
             throw new Win32Exception(Marshal.GetLastWin32Error());
         if ((info.Attributes & (uint)FileAttributes.Directory) == 0 ||
             (info.Attributes & (uint)FileAttributes.ReparsePoint) != 0)
             throw new IOException("Unexpected directory type");
+        return (info.Volume, ((ulong)info.IndexHigh << 32) | info.IndexLow);
     }
     [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

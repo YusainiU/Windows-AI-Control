@@ -5,7 +5,7 @@ internal static class HelperPlan
 {
     internal sealed record Target(string Id, string Subkey, string Name, int Value);
     private const string Paint = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Paint";
-    private static Target Resolve(string id) => id switch
+    internal static Target Resolve(string id) => id switch
     {
         "NotepadAI" => new(id, @"SOFTWARE\Policies\WindowsNotepad", "DisableAIFeatures", 1),
         "PaintCreator" => new(id, Paint, "DisableImageCreator", 1),

@@ -28,7 +28,9 @@ internal static class RelativeDirectory
         uint fileAttributes, uint shareAccess, uint disposition, uint options,
         IntPtr eaBuffer, uint eaLength);
 
-    internal static SafeFileHandle Open(SafeFileHandle parent, string name)
+    internal static SafeFileHandle Open(SafeFileHandle parent, string name) => OpenChild(parent, name, true);
+    internal static SafeFileHandle OpenFile(SafeFileHandle parent, string name) => OpenChild(parent, name, false);
+    private static SafeFileHandle OpenChild(SafeFileHandle parent, string name, bool directory)
     {
         if (name.Length is < 1 or > 100 || name is "." or ".." ||
             name.EndsWith('.') || name.EndsWith(' ') ||
@@ -50,13 +52,13 @@ internal static class RelativeDirectory
             // FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE;
             // FILE_OPEN, DIRECTORY_FILE | SYNCHRONOUS_IO_NONALERT | OPEN_REPARSE_POINT.
             int status = NtCreateFile(out var handle, 0x120081, ref attributes, out _,
-                IntPtr.Zero, 0, 3, 1, 0x200021, IntPtr.Zero, 0);
+                IntPtr.Zero, 0, directory ? 3u : 1u, 1, directory ? 0x200021u : 0x200060u, IntPtr.Zero, 0);
             if (status != 0 || handle.IsInvalid)
             {
                 handle.Dispose();
                 throw new IOException($"Relative open failed: 0x{status:X8}");
             }
-            try { BoundaryFixture.InspectDirectory(handle); return handle; }
+            try { if (directory) BoundaryFixture.InspectDirectory(handle); else BoundaryFixture.Inspect(handle); return handle; }
             catch { handle.Dispose(); throw; }
         }
         finally

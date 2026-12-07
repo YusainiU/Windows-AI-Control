@@ -1,0 +1,3 @@
+# M1.2B handle-bound descriptor inspection
+
+Native GetSecurityInfo reads owner and DACL from retained directory handles with READ_CONTROL. Reject missing/null DACL, missing owner, invalid length or non-self-relative descriptor. Compare direct and relative descriptor SDDL and reject ordinary temporary directory as protected storage. Existing synthetic strict ACL fixtures remain. No ACL changes or elevation. This is inspection only, not effective-access certification or protection against concurrent ACL changes. Trusted root, provisioning, signed executable installation and privileged acceptance remain pending. Native and CI validation pending.

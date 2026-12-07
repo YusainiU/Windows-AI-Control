@@ -17,7 +17,7 @@ internal static class DirectoryBoundary
         // Attribute-only access does not participate in normal read/write/delete sharing checks.
         const uint readAttributes = 0x80, listDirectory = 0x1, shareReadWrite = 3, openExisting = 3;
         const uint backupSemantics = 0x02000000, openReparsePoint = 0x00200000;
-        var handle = OpenNative(path, readAttributes | listDirectory, shareReadWrite, IntPtr.Zero,
+        var handle = OpenNative(path, readAttributes | listDirectory | 0x20000, shareReadWrite, IntPtr.Zero,
             openExisting, backupSemantics | openReparsePoint, IntPtr.Zero);
         if (handle.IsInvalid)
         {
@@ -78,6 +78,15 @@ internal static class DirectoryBoundary
                 using var direct = Open(Path.Combine(target, "nested"));
                 if (BoundaryFixture.InspectDirectory(nested) != BoundaryFixture.InspectDirectory(direct))
                     throw new Exception("Relative directory identity mismatch");
+                var descriptor = HandleSecurity.Read(nested);
+                var directDescriptor = HandleSecurity.Read(direct);
+                if (descriptor.GetSddlForm(System.Security.AccessControl.AccessControlSections.Owner |
+                    System.Security.AccessControl.AccessControlSections.Access) !=
+                    directDescriptor.GetSddlForm(System.Security.AccessControl.AccessControlSections.Owner |
+                    System.Security.AccessControl.AccessControlSections.Access))
+                    throw new Exception("Handle security descriptor mismatch");
+                if (StorageInspection.InspectDescriptor(descriptor))
+                    throw new Exception("Ordinary fixture accepted as protected storage");
                 RelativeDirectory.Reject(() => RelativeDirectory.Open(anchor, "junction"));
                 RelativeDirectory.Reject(() => RelativeDirectory.Open(anchor, ".."));
                 RelativeDirectory.Reject(() => RelativeDirectory.Open(anchor, @"target\nested"));
@@ -95,5 +104,6 @@ internal static class DirectoryBoundary
         }
         Console.WriteLine("Native directory handle and junction rejection checks passed");
         Console.WriteLine("Handle-relative directory traversal fixture checks passed");
+        Console.WriteLine("Handle-bound security descriptor fixture checks passed");
     }
 }

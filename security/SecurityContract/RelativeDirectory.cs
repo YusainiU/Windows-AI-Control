@@ -47,9 +47,9 @@ internal static class RelativeDirectory
             Marshal.StructureToPtr(unicode, descriptor, false);
             var attributes = new ObjectAttributes { Length = Marshal.SizeOf<ObjectAttributes>(),
                 RootDirectory = parent.DangerousGetHandle(), ObjectName = descriptor, Attributes = 0x40 };
-            // FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+            // FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE;
             // FILE_OPEN, DIRECTORY_FILE | SYNCHRONOUS_IO_NONALERT | OPEN_REPARSE_POINT.
-            int status = NtCreateFile(out var handle, 0x100081, ref attributes, out _,
+            int status = NtCreateFile(out var handle, 0x120081, ref attributes, out _,
                 IntPtr.Zero, 0, 3, 1, 0x200021, IntPtr.Zero, 0);
             if (status != 0 || handle.IsInvalid)
             {

@@ -97,6 +97,7 @@ internal static class Program
         InstallationReadiness.SelfTest();
         InstallationLocations.SelfTest();
         InstallationManifest.SelfTest();
+        ReleaseTrust.SelfTest();
         Console.WriteLine("Security contract self-tests passed (no privileged operations)");
         return 0;
     }

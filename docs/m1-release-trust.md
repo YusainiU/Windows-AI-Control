@@ -1,0 +1,3 @@
+# M1.2E integrated release trust fixtures
+
+Schema 2 signs exact manifest bytes under a distinct domain, binds SHA-256 SPKI key identity, fixed helper filename, positive monotonic release sequence and executable digest. Caller supplies independent pin and minimum sequence; no production provider or durable anti-replay checkpoint. Verify returns IntegrityVerifiedOnly or rejection, never write authorization. Native relative file digest integrated; directory ACL screening remains separate. Inventory is a separate path-based fixture for a single-file package, not handle-bound or atomic and not a production inventory gate. No executable launch, provisioning or production keys. Native/CI validation pending.

@@ -5,7 +5,7 @@ using System.Reflection;
 
 internal static class HelperCommand
 {
-    internal static int Run(Stream input, Stream output, bool observe = false)
+    internal static int Run(Stream input, Stream output, bool observe = false, bool plan = false)
     {
         byte[] response;
         int code;
@@ -19,7 +19,7 @@ internal static class HelperCommand
                 if (n == 0) break;
                 count += n;
             }
-            response = observe ? ReadOnlyRegistry.Observe(bytes[..count]) : HelperPlan.Preview(bytes[..count]);
+            response = plan ? TransactionEngine.Plan(bytes[..count]) : observe ? ReadOnlyRegistry.Observe(bytes[..count]) : HelperPlan.Preview(bytes[..count]);
             code = 0;
         }
         catch (Exception ex) when (ex is FormatException or JsonException or IOException)

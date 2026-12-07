@@ -59,6 +59,7 @@ internal static class Program
         if (args.Length == 3 && args[0] == "--fixture-post-replace") return PersistenceFixture.Child(args[1], args[2], true, true);
         if (args.Length == 3 && args[0] == "--fixture-interrupt") return PersistenceFixture.Child(args[1], args[2], true);
         if (args.Length == 3 && args[0] == "--fixture-read") return PersistenceFixture.Child(args[1], args[2]);
+        if (args.Length == 1 && args[0] == "--plan") return HelperCommand.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), false, true);
         if (args.Length == 1 && args[0] == "--observe") return HelperCommand.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), true);
         if (args.Length == 1 && args[0] == "--preview") return HelperCommand.Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
         if (args.Length == 1 && args[0] == "--installation-readiness") return InstallationLocations.Report();
@@ -101,6 +102,7 @@ internal static class Program
         ReleaseTrust.SelfTest();
         CheckpointTrust.SelfTest();
         ReadOnlyRegistry.SelfTest();
+        TransactionEngine.SelfTest();
         Console.WriteLine("Security contract self-tests passed (no privileged operations)");
         return 0;
     }

@@ -14,3 +14,12 @@ jobs:
           dotnet-version: '10.0.x'
       - run: dotnet build security/SecurityContract --configuration Release
       - run: dotnet run --project security/SecurityContract --configuration Release --no-build -- --self-test
+
+      - name: Native helper process integration
+        shell: pwsh
+        run: |
+          $request = '{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI","PaintCreator","PaintCocreator","PaintGenerativeFill"]}'
+          $result = $request | & ./security/SecurityContract/bin/Release/net10.0-windows/SecurityContract.exe --plan
+          if ($LASTEXITCODE -ne 0) { throw 'Helper failed' }
+          $parsed = $result | ConvertFrom-Json
+          if ($parsed.Status -ne 'PreviewOnly' -or $parsed.WriteAllowed -ne $false -or @($parsed.Rows).Count -ne 4) { throw 'Invalid preview' }

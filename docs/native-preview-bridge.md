@@ -1,0 +1,3 @@
+# Native preview bridge
+
+Build with `dotnet build security/SecurityContract -c Release`, then in non-elevated PowerShell run `./scripts/Preview-NativeTransaction.ps1 -PolicyId NotepadAI,PaintCreator,PaintCocreator,PaintGenerativeFill`. Returns structured preview rows. Development checkout only, no elevation, no registry writes, no installer or WPF wiring. Output is informational and untrusted for authorization. Process timeout and response checks provided; output collected before size check. CI exercises native process protocol directly because hosted runner may be elevated. Durable transaction storage and production execution remain outstanding.

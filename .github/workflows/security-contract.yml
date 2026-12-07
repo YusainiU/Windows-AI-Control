@@ -46,3 +46,9 @@ jobs:
         run: |
           & ./native-preview/SecurityContract.exe --registry-fixture-test
           if ($LASTEXITCODE -ne 0) { throw 'Registry fixture failed' }
+
+      - name: Protected execution readiness diagnostics
+        shell: pwsh
+        run: |
+          $result = & ./native-preview/SecurityContract.exe --installation-readiness | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $result.Status -cne 'Blocked' -or $result.WriteAllowed -ne $false -or !$result.StorageInspection -or !$result.HelperInspection) { throw 'Readiness contract failed' }

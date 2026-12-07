@@ -1,0 +1,3 @@
+# Protected execution readiness
+
+System compatibility now exposes a read-only native readiness diagnostic for the intended Program Files and ProgramData locations. Handle-relative screening starts at the drive root, conservatively rejects unsafe ACLs and redirected paths, and reports the first failing component. It does not establish a trusted root, create storage, install a privileged helper, configure a publisher pin or authorize writes. Standard-user desktop only. Existing Apply remains disabled. CI checks the published diagnostic contract. The diagnostic may reject legitimate Windows ACLs; it is not an installer repair tool.

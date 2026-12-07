@@ -29,6 +29,19 @@ internal static class InstallationLocations
     internal static (string Helper, string Storage) Paths() =>
         (Path.Combine(Resolve(ProgramFiles), "Windows AI Control"),
          Path.Combine(Resolve(ProgramData), "WindowsAIControl"));
+    // Read-only diagnostic; never authorizes execution or creates directories.
+    private static InstallationReadiness.Finding InspectPath(string path)
+    {
+        string root = Path.GetPathRoot(path) ?? throw new IOException("Missing root");
+        try
+        {
+            using var anchor = DirectoryBoundary.Open(root);
+            return InstallationReadiness.Screen(anchor,
+                path[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries));
+        }
+        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        { return new("Root", "InspectionFailed"); }
+    }
     internal static int Report()
     {
         try
@@ -36,6 +49,7 @@ internal static class InstallationLocations
             var paths = Paths();
             Console.WriteLine(JsonSerializer.Serialize(new { Schema = 1, Status = "Blocked",
                 WriteAllowed = false, HelperDirectory = paths.Helper, StorageDirectory = paths.Storage,
+                StorageInspection = InspectPath(paths.Storage), HelperInspection = InspectPath(paths.Helper),
                 Blockers = new[] { "TrustedRootNotEstablished", "PublisherTrustNotConfigured",
                     "ProtectedProvisioningNotVerified" } }));
             return 0;

@@ -1,0 +1,3 @@
+# Persistent registry execution integration
+
+The isolated registry batch now supports a persistence callback before every simulated transaction transition, including before actual fixture DWORD writes. A single flushed file envelope carries journal and checkpoint and is replaced by rename. Recovery reloads and authenticates against a separately retained in-memory anchor; stale envelope is rejected. CI tests interrupted intent, reload and rollback on disposable HKCU keys. This is not a protected production store: the key and anchor do not survive process exit, the directory is caller-owned, recovery progress is not persisted, and power-loss durability is not established. Production writes remain disabled.

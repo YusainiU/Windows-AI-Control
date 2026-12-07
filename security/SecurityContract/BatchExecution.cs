@@ -17,7 +17,7 @@ internal static class BatchExecution
     }
     private sealed record Entry(string PolicyId, int? Before, string Phase);
     private sealed record Result(string Status, byte[] Journal, byte[] Checkpoint, CheckpointTrust.Anchor Anchor);
-    private static Result Execute(IStore store, string[] ids, byte[] key, int failAt = -1)
+    private static Result Execute(IStore store, string[] ids, byte[] key, int failAt = -1, Action<Result>? persist = null)
     {
         if (ids.Length is < 1 or > 4 || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
             throw new FormatException("Invalid batch");
@@ -36,7 +36,9 @@ internal static class BatchExecution
             var anchor = new CheckpointTrust.Anchor(tx, sequence, SHA256.HashData(journal), SHA256.HashData(key));
             if (CheckpointTrust.Inspect(key, anchor, journal, checkpoint) != "ConsistentOnly")
                 throw new InvalidOperationException("Checkpoint failed");
-            return new(status, journal, checkpoint, anchor);
+            var record = new Result(status, journal, checkpoint, anchor);
+            persist?.Invoke(record);
+            return record;
         }
         var result = Save("Prepared");
         for (int i = 0; i < rows.Length; i++)
@@ -122,6 +124,68 @@ internal static class BatchExecution
             try { hive.DeleteSubKey(path, true); }
             finally { hive.Dispose(); }
         }
+    }
+    // One atomic envelope avoids independently replacing journal and checkpoint.
+    // The independently supplied anchor remains mandatory.
+    private static void Persist(string root, Result result)
+    {
+        string pending = Path.Combine(root, "pending");
+        using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            JsonSerializer.Serialize(stream, result);
+            stream.Flush(true);
+        }
+        File.Move(pending, Path.Combine(root, "record"), true);
+    }
+    private static Result Reload(string root, byte[] key, CheckpointTrust.Anchor anchor)
+    {
+        using var stream = new FileStream(Path.Combine(root, "record"), FileMode.Open, FileAccess.Read, FileShare.None);
+        BoundaryFixture.Inspect(stream.SafeFileHandle);
+        if (stream.Length is < 1 or > 200000) throw new IOException("Invalid record size");
+        var result = JsonSerializer.Deserialize<Result>(stream) ?? throw new FormatException("Missing record");
+        if (CheckpointTrust.Inspect(key, anchor, result.Journal, result.Checkpoint) != "ConsistentOnly")
+            throw new InvalidOperationException("Persistent record not trusted");
+        return result with { Anchor = anchor };
+    }
+    internal static void PersistentRegistrySelfTest()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "wac-batch-" + Guid.NewGuid().ToString("N"));
+        if (Directory.Exists(root)) throw new IOException("Fixture exists");
+        Directory.CreateDirectory(root);
+        byte[] key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            using var store = new RegistryFixture();
+            string[] ids = ["NotepadAI", "PaintCreator"];
+            store.Write(ids[0], 0);
+            Result? prior = null;
+            Result? latest = null;
+            var interrupted = Execute(store, ids, key, 1, record =>
+            {
+                Persist(root, record);
+                prior = latest;
+                latest = record;
+            });
+            if (latest is null || prior is null || interrupted.Status != "IntentRecorded")
+                throw new Exception("Missing durable intent");
+            var loaded = Reload(root, key, interrupted.Anchor);
+            if (!Recover(store, key, loaded, interrupted.Anchor).SequenceEqual(new[] { "OriginalObserved", "Restored" }) ||
+                store.Read(ids[0]) != 0 || store.Read(ids[1]) is not null)
+                throw new Exception("Persistent registry recovery failed");
+            Persist(root, prior);
+            bool rejected = false;
+            try { Reload(root, key, interrupted.Anchor); }
+            catch (InvalidOperationException) { rejected = true; }
+            if (!rejected) throw new Exception("Stale persistent record accepted");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+            File.Delete(Path.Combine(root, "pending"));
+            File.Delete(Path.Combine(root, "record"));
+            Directory.Delete(root);
+        }
+        Console.WriteLine("Persistent registry intent and recovery checks passed");
     }
     internal static void RegistrySelfTest()
     {

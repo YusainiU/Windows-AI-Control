@@ -31,3 +31,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
           & ./native-preview/SecurityContract.exe --self-test
           if ($LASTEXITCODE -ne 0) { throw 'Published helper failed' }
+
+      - name: Published helper preview protocol
+        shell: pwsh
+        run: |
+          $request = '{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}'
+          $response = $request | & ./native-preview/SecurityContract.exe --plan
+          if ($LASTEXITCODE -ne 0) { throw 'Published preview failed' }
+          $result = $response | ConvertFrom-Json
+          if ($result.Status -cne 'PreviewOnly' -or $result.WriteAllowed -isnot [bool] -or $result.WriteAllowed -or @($result.Rows).Count -ne 1) { throw 'Invalid published response' }

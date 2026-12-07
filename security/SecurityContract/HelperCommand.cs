@@ -39,7 +39,7 @@ internal static class HelperCommand
             UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true
         };
         if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            info.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+            info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SecurityContract.dll"));
         info.ArgumentList.Add("--preview");
         using var child = Process.Start(info) ?? throw new InvalidOperationException();
         try

@@ -36,7 +36,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <TextBox Name="Search" Width="140" AutomationProperties.Name="Search policies" Margin="3" ToolTip="Filter policy names or profiles"/><Button Name="Refresh" Content="Refresh" Padding="10,7" Margin="3"/><Button Name="Audit" Content="Audit all" ToolTip="Scan all policies and components, regardless of selected rows" Padding="14,7" Margin="3"/>
 <Button Name="Check" Content="Check profile" Padding="14,7" Margin="3"/>
 <Button Name="Preview" Content="Preview changes" Padding="14,7" Margin="3"/>
-<Button Name="NativePreview" Content="Native preview (development)" Padding="14,7" Margin="3" ToolTip="Read-only preview for four supported policies; requires local Release build"/>
+<Button Name="NativePreview" Content="Native preview" Padding="14,7" Margin="3" ToolTip="Read-only preview for four supported policies; requires local Release build"/>
 <Button Name="Apply" Content="Apply changes" Padding="14,7" Margin="3"/>
 </WrapPanel>
 <TextBlock DockPanel.Dock="Bottom" Text="Choose Custom and tick eligible policies. Audit all ignores selection. Actual policy changes remain disabled." TextWrapping="Wrap" Margin="0,10,0,0"/>
@@ -463,7 +463,7 @@ $window.FindName('NativePreview').Add_Click({Invoke-UiSafe {
  $window.FindName('OpenResult').IsEnabled=$false
  $window.FindName('ResultTitle').Text='Native transaction preview'
  $window.FindName('ResultSummary').Text="$($rows.Count) selected policies. No settings changed. Apply remains disabled."
- $window.FindName('ResultWarnings').Text='Registry configuration is not proof of enforcement. Development helper only.'
+ $window.FindName('ResultWarnings').Text='Registry configuration is not proof of enforcement. Read-only helper; not authorized for changes.'
  $window.FindName('ResultPolicies').ItemsSource=$rows
  $window.FindName('Components').ItemsSource=$null
  $window.FindName('ComponentSummary').Text='No component scan performed.'

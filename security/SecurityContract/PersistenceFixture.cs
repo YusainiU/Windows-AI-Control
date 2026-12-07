@@ -114,7 +114,7 @@ internal static class PersistenceFixture
     {
         var info = new ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException()) { UseShellExecute = false };
         if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            info.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+            info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SecurityContract.dll"));
         info.ArgumentList.Add(postReplace ? "--fixture-post-replace" : interrupt ? "--fixture-interrupt" : "--fixture-read");
         info.ArgumentList.Add(token);
         info.ArgumentList.Add(identity);

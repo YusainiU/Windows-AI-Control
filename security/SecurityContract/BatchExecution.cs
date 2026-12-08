@@ -147,6 +147,76 @@ internal static class BatchExecution
             throw new InvalidOperationException("Persistent record not trusted");
         return result with { Anchor = anchor };
     }
+    // Integration acceptance only: protected directory and separate anchor file.
+    internal static void ProtectedRecoverySelfTest()
+    {
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        if (!new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+            throw new UnauthorizedAccessException("Elevated disposable runner required");
+        var root = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "wac-protected-batch-" + Guid.NewGuid().ToString("N")));
+        if (root.Exists) throw new IOException("Fixture exists");
+        var acl = new System.Security.AccessControl.DirectorySecurity();
+        acl.SetSecurityDescriptorSddlForm(InstallationLocations.StorageSddl);
+        root.Create(acl);
+        byte[] key = RandomNumberGenerator.GetBytes(32);
+        void Save(string name, byte[] bytes)
+        {
+            string pending = Path.Combine(root.FullName, name + ".pending");
+            using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            { stream.Write(bytes); stream.Flush(true); }
+            File.Move(pending, Path.Combine(root.FullName, name), true);
+        }
+        try
+        {
+            using var handle = DirectoryBoundary.Open(root.FullName);
+            if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(handle)))
+                throw new IOException("Protected directory rejected");
+            byte[] Read(string name)
+            {
+                using var file = RelativeDirectory.OpenFile(handle, name);
+                using var stream = new FileStream(file, FileAccess.Read);
+                if (stream.Length is < 1 or > 200000) throw new IOException("Invalid protected record size");
+                byte[] bytes = new byte[(int)stream.Length];
+                stream.ReadExactly(bytes);
+                return bytes;
+            }
+            Save("key.bin", ProtectedData.Protect(key, null, DataProtectionScope.LocalMachine));
+            using var store = new RegistryFixture();
+            string[] ids = ["NotepadAI", "PaintCreator"];
+            store.Write(ids[0], 0);
+            Result? previous = null;
+            Result? latest = null;
+            Execute(store, ids, key, 1, record =>
+            {
+                Persist(root.FullName, record);
+                Save("anchor.bin", ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(record.Anchor), null, DataProtectionScope.LocalMachine));
+                previous = latest;
+                latest = record;
+            });
+            if (previous is null || latest is null) throw new Exception("Missing transaction");
+            CryptographicOperations.ZeroMemory(key);
+            key = ProtectedData.Unprotect(Read("key.bin"), null, DataProtectionScope.LocalMachine);
+            byte[] anchorBytes = ProtectedData.Unprotect(Read("anchor.bin"), null, DataProtectionScope.LocalMachine);
+            var anchor = JsonSerializer.Deserialize<CheckpointTrust.Anchor>(anchorBytes) ?? throw new FormatException("Missing anchor");
+            var loaded = Reload(root.FullName, key, anchor);
+            if (!Recover(store, key, loaded, anchor).SequenceEqual(new[] { "OriginalObserved", "Restored" }) ||
+                store.Read(ids[0]) != 0 || store.Read(ids[1]) is not null)
+                throw new Exception("Protected recovery failed");
+            Persist(root.FullName, previous);
+            bool rejected = false;
+            try { Reload(root.FullName, key, anchor); }
+            catch (InvalidOperationException) { rejected = true; }
+            if (!rejected) throw new Exception("Protected stale record accepted");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+            foreach (string name in new[] { "key.bin", "key.bin.pending", "anchor.bin", "anchor.bin.pending", "record", "pending" })
+                File.Delete(Path.Combine(root.FullName, name));
+            root.Delete(false);
+        }
+        Console.WriteLine("Protected key, checkpoint and registry recovery integration passed");
+    }
     internal static void PersistentRegistrySelfTest()
     {
         string root = Path.Combine(Path.GetTempPath(), "wac-batch-" + Guid.NewGuid().ToString("N"));

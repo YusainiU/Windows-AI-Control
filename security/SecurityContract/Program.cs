@@ -56,6 +56,7 @@ internal static class Program
     }
     private static int Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--restart-writer-fixture") return BatchExecution.RestartWriter(args[1]);
         if (args.Length == 2 && args[0] == "--protected-read-fixture") return BatchExecution.ProtectedReadChild(args[1]);
         if (args.Length == 3 && args[0] == "--fixture-post-replace") return PersistenceFixture.Child(args[1], args[2], true, true);
         if (args.Length == 3 && args[0] == "--fixture-interrupt") return PersistenceFixture.Child(args[1], args[2], true);
@@ -64,7 +65,7 @@ internal static class Program
         if (args.Length == 1 && args[0] == "--observe") return HelperCommand.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), true);
         if (args.Length == 1 && args[0] == "--preview") return HelperCommand.Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
         if (args.Length == 1 && args[0] == "--installation-readiness") return InstallationLocations.Report();
-        if (args.Length == 1 && args[0] == "--registry-fixture-test") { BatchExecution.RegistrySelfTest(); BatchExecution.PersistentRegistrySelfTest(); return 0; }
+        if (args.Length == 1 && args[0] == "--registry-fixture-test") { BatchExecution.RegistrySelfTest(); BatchExecution.PersistentRegistrySelfTest(); BatchExecution.RestartSelfTest(); return 0; }
         if (args.Length == 1 && args[0] == "--protected-storage-test") { ProtectedStorage.SelfTest(); BatchExecution.ProtectedRecoverySelfTest(); return 0; }
         if (args.Length != 1 || args[0] != "--self-test") return 2;
         var valid = """{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI","PaintCreator"]}""";

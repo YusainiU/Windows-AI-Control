@@ -86,14 +86,22 @@ internal static class BatchExecution
     // No production policy paths are writable through this backend.
     private sealed class RegistryFixture : IStore, IDisposable
     {
-        private readonly string path = @"Software\WindowsAIControl-Test-" + Guid.NewGuid().ToString("N");
+        private readonly string path;
+        private readonly bool owns;
         private readonly Microsoft.Win32.RegistryKey hive;
         private readonly Microsoft.Win32.RegistryKey key;
-        internal RegistryFixture()
+        internal RegistryFixture(Guid? fixtureId = null, bool reopen = false)
         {
+            path = @"Software\WindowsAIControl-Test-" + (fixtureId ?? Guid.NewGuid()).ToString("N");
+            owns = !reopen;
             hive = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.CurrentUser, Microsoft.Win32.RegistryView.Registry64);
             try
             {
+                if (reopen)
+                {
+                    key = hive.OpenSubKey(path, true) ?? throw new IOException("Missing fixture");
+                    return;
+                }
                 if (hive.OpenSubKey(path) is { } existing)
                 {
                     existing.Dispose();
@@ -121,7 +129,7 @@ internal static class BatchExecution
         public void Dispose()
         {
             key.Dispose();
-            try { hive.DeleteSubKey(path, true); }
+            try { if (owns) hive.DeleteSubKey(path, true); }
             finally { hive.Dispose(); }
         }
     }
@@ -299,6 +307,78 @@ internal static class BatchExecution
             Directory.Delete(root);
         }
         Console.WriteLine("Persistent registry intent and recovery checks passed");
+    }
+    // Disposable CI writer. The parent owns the registry fixture and cleanup.
+    internal static int RestartWriter(string token)
+    {
+        if (!Guid.TryParseExact(token, "N", out var id) || id == Guid.Empty) return 2;
+        string root = Path.Combine(Path.GetTempPath(), "wac-restart-" + token);
+        using var store = new RegistryFixture(id, true);
+        byte[] key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            using (var stream = new FileStream(Path.Combine(root, "key"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser));
+                stream.Flush(true);
+            }
+            Execute(store, ["NotepadAI", "PaintCreator"], key, 1, record =>
+            {
+                Persist(root, record);
+                string pending = Path.Combine(root, "anchor.pending");
+                using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(record.Anchor), null, DataProtectionScope.CurrentUser));
+                    stream.Flush(true);
+                }
+                File.Move(pending, Path.Combine(root, "anchor"), true);
+            });
+            return 0;
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+    internal static void RestartSelfTest()
+    {
+        var id = Guid.NewGuid();
+        string token = id.ToString("N");
+        string root = Path.Combine(Path.GetTempPath(), "wac-restart-" + token);
+        if (Directory.Exists(root)) throw new IOException("Fixture exists");
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var store = new RegistryFixture(id);
+            store.Write("NotepadAI", 0);
+            var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException()) { UseShellExecute = false };
+            if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SecurityContract.dll"));
+            info.ArgumentList.Add("--restart-writer-fixture");
+            info.ArgumentList.Add(token);
+            using (var process = System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException())
+            {
+                if (!process.WaitForExit(30000)) { process.Kill(true); process.WaitForExit(); throw new TimeoutException(); }
+                if (process.ExitCode != 0) throw new Exception("Fixture writer failed");
+            }
+            if (store.Read("NotepadAI") != 1 || store.Read("PaintCreator") is not null)
+                throw new Exception("Unexpected interrupted registry state");
+            byte[] key = ProtectedData.Unprotect(File.ReadAllBytes(Path.Combine(root, "key")), null, DataProtectionScope.CurrentUser);
+            try
+            {
+                var anchor = JsonSerializer.Deserialize<CheckpointTrust.Anchor>(ProtectedData.Unprotect(
+                    File.ReadAllBytes(Path.Combine(root, "anchor")), null, DataProtectionScope.CurrentUser)) ?? throw new FormatException("Missing anchor");
+                var record = Reload(root, key, anchor);
+                if (!Recover(store, key, record, anchor).SequenceEqual(new[] { "OriginalObserved", "Restored" }) ||
+                    store.Read("NotepadAI") != 0 || store.Read("PaintCreator") is not null)
+                    throw new Exception("Recovery after writer exit failed");
+            }
+            finally { CryptographicOperations.ZeroMemory(key); }
+        }
+        finally
+        {
+            foreach (string name in new[] { "key", "anchor", "anchor.pending", "record", "pending" })
+                File.Delete(Path.Combine(root, name));
+            Directory.Delete(root);
+        }
+        Console.WriteLine("Isolated registry recovery after writer exit passed");
     }
     internal static void RegistrySelfTest()
     {

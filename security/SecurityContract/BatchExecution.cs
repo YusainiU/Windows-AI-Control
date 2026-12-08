@@ -148,12 +148,54 @@ internal static class BatchExecution
         return result with { Anchor = anchor };
     }
     // Integration acceptance only: protected directory and separate anchor file.
+    // Child validates persisted state independently; it never writes registry values.
+    internal static int ProtectedReadChild(string token)
+    {
+        if (!Guid.TryParseExact(token, "N", out var id) || id == Guid.Empty) return 2;
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        if (!new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)) return 3;
+        string root = Path.Combine(Path.GetTempPath(), "wac-protected-batch-" + id.ToString("N"));
+        using var handle = DirectoryBoundary.Open(root);
+        if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(handle))) return 4;
+        byte[] Read(string name)
+        {
+            using var file = RelativeDirectory.OpenFile(handle, name);
+            using var stream = new FileStream(file, FileAccess.Read);
+            if (stream.Length is < 1 or > 200000) throw new IOException("Invalid protected record size");
+            byte[] bytes = new byte[(int)stream.Length];
+            stream.ReadExactly(bytes);
+            return bytes;
+        }
+        byte[] key = ProtectedData.Unprotect(Read("key.bin"), null, DataProtectionScope.LocalMachine);
+        try
+        {
+            var anchor = JsonSerializer.Deserialize<CheckpointTrust.Anchor>(
+                ProtectedData.Unprotect(Read("anchor.bin"), null, DataProtectionScope.LocalMachine));
+            if (anchor is null) return 5;
+            var record = JsonSerializer.Deserialize<Result>(Read("record"));
+            if (record is null || CheckpointTrust.Inspect(key, anchor, record.Journal, record.Checkpoint) != "ConsistentOnly") return 6;
+            return 0;
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+    private static int RunProtectedReader(string token)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException()) { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SecurityContract.dll"));
+        info.ArgumentList.Add("--protected-read-fixture");
+        info.ArgumentList.Add(token);
+        using var process = System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException();
+        if (!process.WaitForExit(30000)) { process.Kill(true); process.WaitForExit(); throw new TimeoutException(); }
+        return process.ExitCode;
+    }
     internal static void ProtectedRecoverySelfTest()
     {
         using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
         if (!new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
             throw new UnauthorizedAccessException("Elevated disposable runner required");
-        var root = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "wac-protected-batch-" + Guid.NewGuid().ToString("N")));
+        var token = Guid.NewGuid().ToString("N");
+        var root = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "wac-protected-batch-" + token));
         if (root.Exists) throw new IOException("Fixture exists");
         var acl = new System.Security.AccessControl.DirectorySecurity();
         acl.SetSecurityDescriptorSddlForm(InstallationLocations.StorageSddl);
@@ -194,6 +236,7 @@ internal static class BatchExecution
                 latest = record;
             });
             if (previous is null || latest is null) throw new Exception("Missing transaction");
+            if (RunProtectedReader(token) != 0) throw new Exception("Independent protected reader failed");
             CryptographicOperations.ZeroMemory(key);
             key = ProtectedData.Unprotect(Read("key.bin"), null, DataProtectionScope.LocalMachine);
             byte[] anchorBytes = ProtectedData.Unprotect(Read("anchor.bin"), null, DataProtectionScope.LocalMachine);
@@ -206,7 +249,7 @@ internal static class BatchExecution
             bool rejected = false;
             try { Reload(root.FullName, key, anchor); }
             catch (InvalidOperationException) { rejected = true; }
-            if (!rejected) throw new Exception("Protected stale record accepted");
+            if (!rejected || RunProtectedReader(token) != 6) throw new Exception("Protected stale record accepted");
         }
         finally
         {

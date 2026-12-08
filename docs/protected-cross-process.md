@@ -1,0 +1,3 @@
+# Independent protected record reader
+
+The elevated disposable CI acceptance test starts a separate native process to reload the DPAPI key, anchor and journal through a retained directory handle. The reader accepts the current record and rejects the stale record. It is read-only and restricted to a GUID-named temporary fixture. The original process remains alive; actual registry recovery after writer termination is not established. Production provisioning, publisher trust, independent anti-replay authority and privileged execution remain blocked. Never elevate a user-writable helper on a primary PC.

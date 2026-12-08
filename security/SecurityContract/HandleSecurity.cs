@@ -14,9 +14,10 @@ internal static class HandleSecurity
     [DllImport("kernel32.dll", ExactSpelling = true)]
     private static extern IntPtr LocalFree(IntPtr memory);
 
-    internal static RawSecurityDescriptor Read(SafeFileHandle handle)
+    internal static RawSecurityDescriptor Read(SafeFileHandle handle, bool file = false)
     {
-        BoundaryFixture.InspectDirectory(handle);
+        if (file) BoundaryFixture.Inspect(handle);
+        else BoundaryFixture.InspectDirectory(handle);
         IntPtr descriptor = IntPtr.Zero;
         try
         {

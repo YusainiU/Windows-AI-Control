@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using System.ComponentModel;
 using System.Buffers.Binary;
+using System.Diagnostics;
 
 internal static class ReleaseTrust
 {
@@ -236,7 +237,8 @@ internal static class ReleaseTrust
             installation.Retain(product);
             var slot = RelativeDirectory.OpenExecutableDirectory(product, name);
             installation.Retain(slot);
-            return new VerifiedRelease(OpenCheckedExecutable(slot, digest, publisher, executableAcl: true), installation);
+            return new VerifiedRelease(OpenCheckedExecutable(slot, digest, publisher, executableAcl: true,
+                cacheOnly: true), installation);
         }
         catch { installation.Dispose(); throw; }
     }
@@ -319,6 +321,87 @@ internal static class ReleaseTrust
         Console.WriteLine("Protected side-by-side installation and interrupted publication recovery passed");
     }
 
+    internal static int SignedInstallationFixture(string token, string certificateHash)
+    {
+        if (!Guid.TryParseExact(token, "N", out var id) || id == Guid.Empty || certificateHash.Length != 64 ||
+            certificateHash.Any(c => !char.IsAsciiHexDigit(c)))
+            return 2;
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        if (!new System.Security.Principal.WindowsPrincipal(identity).IsInRole(
+            System.Security.Principal.WindowsBuiltInRole.Administrator))
+            throw new UnauthorizedAccessException("Signed installation acceptance requires a disposable administrator runner");
+        using var inputDirectory = DirectoryBoundary.Open(Path.Combine(Path.GetTempPath(), "wac-signed-input-" + id.ToString("N")));
+        using var source = new FileStream(RelativeDirectory.OpenFile(inputDirectory, "candidate.exe"), FileAccess.Read);
+        if (source.Length is < 1 or > 134217728) return 2;
+        byte[] digest = SHA256.HashData(source);
+        source.Position = 0;
+        var publisher = new PublisherTrust.Pin(Convert.FromHexString(certificateHash));
+        using var signer = RSA.Create(3072);
+        var (manifest, signature) = SignFixture(signer, 1, digest);
+        byte[] pin = KeyId(signer);
+        var root = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "wac-signed-install-" + Guid.NewGuid().ToString("N")));
+        if (root.Exists) throw new IOException("Signed installation fixture already exists");
+        var acl = new System.Security.AccessControl.DirectorySecurity();
+        acl.SetSecurityDescriptorSddlForm(InstallationLocations.StorageSddl);
+        root.Create(acl);
+        string slot = Slot(1, digest);
+        string product = Path.Combine(root.FullName, InstallationLocations.ProductDirectory);
+        string install = Path.Combine(product, slot);
+        InstallationReadiness.DirectoryChain OpenRoot()
+        {
+            var chain = new InstallationReadiness.DirectoryChain();
+            chain.Retain(DirectoryBoundary.Open(root.FullName));
+            return chain;
+        }
+        try
+        {
+            using var storage = DirectoryBoundary.Open(root.FullName);
+            RelativeDirectory.CreateProtectedFile(storage, ProtectedStorage.TransactionLockFile).Dispose();
+            using (var anchor = OpenRoot())
+                StageInstalledReleaseCore(storage, anchor, source, manifest, signature, signer, pin, 1, digest,
+                    publisher, programFilesParent: true);
+            using var verified = OpenInstalledReleaseCore(storage, OpenRoot(), signer, pin, 1, digest, publisher);
+            var info = new ProcessStartInfo(Path.Combine(install, FileName))
+            {
+                UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
+                WorkingDirectory = install
+            };
+            info.ArgumentList.Add("--preview");
+            using var process = Process.Start(info) ?? throw new IOException("Signed installed preview did not start");
+            try
+            {
+                ProtectedInstallation.BindProcessImage(process.SafeHandle, verified.Executable.SafeFileHandle);
+                var output = process.StandardOutput.ReadToEndAsync();
+                process.StandardInput.Write("""{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}""");
+                process.StandardInput.Close();
+                if (!process.WaitForExit(30000) || process.ExitCode != 0 || !output.Wait(30000))
+                    throw new IOException("Signed installed preview did not complete");
+                using var response = JsonDocument.Parse(output.Result);
+                if (response.RootElement.GetProperty("WriteAllowed").GetBoolean() ||
+                    response.RootElement.GetProperty("Targets").GetArrayLength() != 1)
+                    throw new InvalidDataException("Invalid response from the signed installed preview");
+            }
+            finally
+            {
+                if (!process.HasExited) { process.Kill(); process.WaitForExit(); }
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(install))
+            {
+                File.Delete(Path.Combine(install, FileName));
+                Directory.Delete(install);
+            }
+            if (Directory.Exists(product)) Directory.Delete(product);
+            File.Delete(Path.Combine(root.FullName, slot + ".bin"));
+            File.Delete(Path.Combine(root.FullName, ProtectedStorage.TransactionLockFile));
+            root.Delete();
+        }
+        Console.WriteLine("Isolated publisher, protected installation and launched image acceptance passed");
+        return 0;
+    }
+
     private static void RequireProtectedStorage(SafeFileHandle storage)
     {
         BoundaryFixture.InspectDirectory(storage);
@@ -350,14 +433,14 @@ internal static class ReleaseTrust
     }
 
     private static FileStream OpenCheckedExecutable(SafeFileHandle slot, byte[] digest,
-        PublisherTrust.Pin? publisher, bool executableAcl)
+        PublisherTrust.Pin? publisher, bool executableAcl, bool cacheOnly = false)
     {
         var executable = ProtectedInstallation.OpenVerifiedExecutable(slot, digest, executableAcl);
         try
         {
             if (publisher is not null)
             {
-                PublisherTrust.Verify(executable.SafeFileHandle, publisher);
+                PublisherTrust.Verify(executable.SafeFileHandle, publisher, cacheOnly);
                 if (!InstallationReadiness.MatchDigest(executable, digest))
                     throw new IOException("Executable digest did not match after Authenticode verification");
             }

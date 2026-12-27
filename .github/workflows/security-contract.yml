@@ -60,3 +60,36 @@ jobs:
         run: |
           & ./native-preview/SecurityContract.exe --protected-storage-test
           if ($LASTEXITCODE -ne 0) { throw 'Protected storage acceptance failed' }
+
+      - name: Signed installation and image binding on disposable runner
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $fixture = [Guid]::NewGuid().ToString('N')
+          $directory = Join-Path ([IO.Path]::GetTempPath()) "wac-signed-input-$fixture"
+          $source = Join-Path $directory 'candidate.exe'
+          $cert = $null
+          $roots = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
+          $rootOpen = $false
+          New-Item -Path $directory -ItemType Directory -ErrorAction Stop | Out-Null
+          try {
+            Copy-Item -LiteralPath ./native-preview/SecurityContract.exe -Destination $source -ErrorAction Stop
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=WAC disposable fixture $fixture" -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy NonExportable -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(1) -ErrorAction Stop
+            $roots.Open('ReadWrite')
+            $rootOpen = $true
+            $roots.Add($cert)
+            $signed = Set-AuthenticodeSignature -LiteralPath $source -Certificate $cert -HashAlgorithm SHA256 -ErrorAction Stop
+            if ($signed.Status -ne 'Valid') { throw "Signing fixture did not verify: $($signed.Status)" }
+            $pin = $cert.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)
+            & ./native-preview/SecurityContract.exe --signed-install-fixture $fixture $pin
+            if ($LASTEXITCODE -ne 0) { throw 'Signed installation fixture failed' }
+          } finally {
+            if ($cert) {
+              if ($rootOpen) { $roots.Remove($cert) }
+              Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + $cert.Thumbprint) -DeleteKey
+              $cert.Dispose()
+            }
+            $roots.Dispose()
+            if (Test-Path -LiteralPath $source) { Remove-Item -LiteralPath $source }
+            Remove-Item -LiteralPath $directory
+          }

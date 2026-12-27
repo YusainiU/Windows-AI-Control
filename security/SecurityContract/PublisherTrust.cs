@@ -63,7 +63,7 @@ internal static class PublisherTrust
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr signer, uint index);
 
-    internal static void Verify(SafeFileHandle file, Pin expectedPublisher)
+    internal static void Verify(SafeFileHandle file, Pin expectedPublisher, bool cacheOnly = false)
     {
         var pin = (byte[])expectedPublisher.Sha256.Clone();
         string? identityEku = expectedPublisher.ArtifactIdentityEku;
@@ -80,6 +80,7 @@ internal static class PublisherTrust
         var trust = new TrustData { Size = (uint)Marshal.SizeOf<TrustData>(), UIChoice = 2,
             RevocationChecks = 1, SubjectChoice = 1, StateAction = 1,
             ProviderFlags = 0x2080 }; // WTD_DISABLE_MD2_MD4 | WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
+        if (cacheOnly) trust.ProviderFlags |= 0x1000; // WTD_CACHE_ONLY_URL_RETRIEVAL
         IntPtr noWindow = new(-1);
         try
         {

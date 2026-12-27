@@ -41,6 +41,25 @@ jobs:
           $result = $response | ConvertFrom-Json
           if ($result.Status -cne 'PreviewOnly' -or $result.WriteAllowed -isnot [bool] -or $result.WriteAllowed -or @($result.Rows).Count -ne 1) { throw 'Invalid published response' }
 
+      - name: Compile unelevated consumer installer
+        shell: pwsh
+        run: |
+          $compiler = @(${env:ProgramFiles(x86)}, $env:ProgramFiles) |
+            ForEach-Object { Join-Path $_ 'Inno Setup 6\ISCC.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+            Select-Object -First 1
+          if (!$compiler) { throw 'The standard Windows runner image is missing its Inno Setup compiler' }
+          $signature = Get-AuthenticodeSignature -LiteralPath $compiler
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -ne 'Pyrsys B.V.') {
+            throw 'The runner Inno Setup compiler did not pass publisher verification'
+          }
+          $output = Join-Path $env:RUNNER_TEMP ('wac-installer-' + [guid]::NewGuid())
+          New-Item -ItemType Directory -Path $output -ErrorAction Stop | Out-Null
+          & $compiler '/Q' "/O$output" (Resolve-Path 'installer/Windows-AI-Control.iss').Path
+          if ($LASTEXITCODE -ne 0) { throw 'Consumer installer compiler failed' }
+          $installer = Get-Item -LiteralPath (Join-Path $output 'Windows-AI-Control-Setup.exe') -ErrorAction Stop
+          "Compiled the disposable consumer installer ($($installer.Length) bytes)"
+
       - name: Disposable registry execution and recovery
         shell: pwsh
         run: |

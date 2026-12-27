@@ -69,24 +69,32 @@ internal static class ProtectedInstallation
             using var signer = RSA.Create(3072);
             byte[] pin = ReleaseTrust.KeyId(signer);
             var (manifest, signature) = ReleaseTrust.SignFixture(signer, 2, digest);
-            using (var storage = DirectoryBoundary.Open(root.FullName))
-            {
-                ReleaseTrust.RecordInitialRelease(storage, manifest, signature, signer, pin, 2, digest);
-                ExpectRejection<IOException>(() =>
-                    ReleaseTrust.RecordInitialRelease(storage, manifest, signature, signer, pin, 2, digest));
-            }
             string[] directories = [intermediateName, product];
             using (var storage = DirectoryBoundary.Open(root.FullName))
             {
-                ExpectRejection<InvalidDataException>(() => ReleaseTrust.OpenRecordedRelease(
+                ExpectRejection<InvalidDataException>(() => ReleaseTrust.RecordInitialRelease(storage, root.FullName,
+                    directories, manifest, signature, signer, pin, 2, digest, new PublisherTrust.Pin(new byte[32])));
+                var conflicting = ReleaseTrust.SignFixture(signer, 2, new byte[32]);
+                ExpectRejection<InvalidDataException>(() => ReleaseTrust.RecordInitialRelease(storage, root.FullName,
+                    directories, conflicting.Payload, conflicting.Signature, signer, pin, 2, digest,
+                    new PublisherTrust.Pin(new byte[32])));
+                ReleaseTrust.RecordInitialReleaseFixture(storage, root.FullName, directories, manifest, signature, signer,
+                    pin, 2, digest);
+                ExpectRejection<IOException>(() =>
+                    ReleaseTrust.RecordInitialReleaseFixture(storage, root.FullName, directories, manifest, signature,
+                        signer, pin, 2, digest));
+            }
+            using (var storage = DirectoryBoundary.Open(root.FullName))
+            {
+                ExpectRejection<InvalidDataException>(() => ReleaseTrust.OpenRecordedReleaseFixture(
                     storage, root.FullName, directories, signer, new byte[32], 2, digest).Dispose());
-                ExpectRejection<InvalidDataException>(() => ReleaseTrust.OpenRecordedRelease(
+                ExpectRejection<InvalidDataException>(() => ReleaseTrust.OpenRecordedReleaseFixture(
                     storage, root.FullName, directories, signer, pin, 3, digest).Dispose());
             }
             ReleaseTrust.VerifiedRelease OpenRelease()
             {
                 using var storage = DirectoryBoundary.Open(root.FullName);
-                return ReleaseTrust.OpenRecordedRelease(storage, root.FullName, directories, signer, pin, 2, digest);
+                return ReleaseTrust.OpenRecordedReleaseFixture(storage, root.FullName, directories, signer, pin, 2, digest);
             }
             using (var verified = OpenRelease())
             {
@@ -100,9 +108,6 @@ internal static class ProtectedInstallation
             File.WriteAllBytes(extra, content);
             ExpectRejection<IOException>(() => OpenRelease().Dispose());
             File.Delete(extra);
-            var other = ReleaseTrust.SignFixture(signer, 2, new byte[32]);
-            ExpectRejection<InvalidDataException>(() => ReleaseTrust.OpenProtectedRelease(
-                root.FullName, directories, other.Payload, other.Signature, signer, pin, 2, digest).Dispose());
             File.WriteAllBytes(file, [5, 6, 7, 8]);
             ExpectRejection<IOException>(() => OpenRelease().Dispose());
             File.WriteAllBytes(file, content);

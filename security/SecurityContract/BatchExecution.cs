@@ -17,13 +17,31 @@ internal static class BatchExecution
     }
     private sealed record Entry(string PolicyId, int? Before, string Phase);
     private sealed record Result(string Status, byte[] Journal, byte[] Checkpoint, CheckpointTrust.Anchor Anchor);
+
+    private static TransactionEngine.Row[] ReadPlan(IStore store, string[] ids) => ids.Select(id =>
+    {
+        var target = HelperPlan.Resolve(id);
+        int? before = store.Read(id);
+        string status = before is null ? "Absent" : before == target.Value ? "Matches" : "Differs";
+        return TransactionEngine.Prepare(new(id, status, before), target.Value);
+    }).ToArray();
+
+    private static Result ExecuteApproved(IStore store, IReadOnlyList<TransactionEngine.Row> plan, byte[] key,
+        int failAt = -1, Action<Result>? persist = null) =>
+        Execute(store, plan.Select(row => new Entry(row.PolicyId, row.Before, "Prepared")).ToArray(), key,
+            failAt, persist);
     private static Result Execute(IStore store, string[] ids, byte[] key, int failAt = -1, Action<Result>? persist = null)
     {
         if (ids.Length is < 1 or > 4 || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
             throw new FormatException("Invalid batch");
         foreach (var id in ids) HelperPlan.Resolve(id);
-        var tx = Guid.NewGuid();
         var rows = ids.Select(id => new Entry(id, store.Read(id), "Prepared")).ToArray();
+        return Execute(store, rows, key, failAt, persist);
+    }
+    private static Result Execute(IStore store, Entry[] rows, byte[] key, int failAt = -1,
+        Action<Result>? persist = null)
+    {
+        var tx = Guid.NewGuid();
         long sequence = 0;
         Result Save(string status)
         {
@@ -40,6 +58,8 @@ internal static class BatchExecution
             persist?.Invoke(record);
             return record;
         }
+        if (rows.Any(row => store.Read(row.PolicyId) != row.Before))
+            return Save("Conflict");
         var result = Save("Prepared");
         for (int i = 0; i < rows.Length; i++)
         {
@@ -234,15 +254,24 @@ internal static class BatchExecution
             using var store = new RegistryFixture();
             string[] ids = ["NotepadAI", "PaintCreator"];
             store.Write(ids[0], 0);
+            RelativeDirectory.CreateProtectedFile(handle, ProtectedStorage.TransactionLockFile).Dispose();
+            var caller = new OperationConsent.Caller(
+                new System.Security.Principal.SecurityIdentifier("S-1-5-21-1-2-3-1001"), 1, 10);
             Result? previous = null;
             Result? latest = null;
-            Execute(store, ids, key, 1, record =>
+            new OperationConsent().Apply(caller, caller, () => ReadPlan(store, ids), _ => true,
+                () => ProtectedStorage.AcquireTransactionLock(handle), plan =>
             {
-                Persist(root.FullName, record);
-                Save("anchor.bin", ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(record.Anchor), null, DataProtectionScope.LocalMachine));
-                previous = latest;
-                latest = record;
+                RelativeDirectory.Reject(() => ProtectedStorage.AcquireTransactionLock(handle));
+                return ExecuteApproved(store, plan, key, 1, record =>
+                {
+                    Persist(root.FullName, record);
+                    Save("anchor.bin", ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(record.Anchor), null, DataProtectionScope.LocalMachine));
+                    previous = latest;
+                    latest = record;
+                });
             });
+            using var recoveryLock = ProtectedStorage.AcquireTransactionLock(handle);
             if (previous is null || latest is null) throw new Exception("Missing transaction");
             if (RunProtectedReader(token) != 0) throw new Exception("Independent protected reader failed");
             CryptographicOperations.ZeroMemory(key);
@@ -262,7 +291,8 @@ internal static class BatchExecution
         finally
         {
             CryptographicOperations.ZeroMemory(key);
-            foreach (string name in new[] { "key.bin", "key.bin.pending", "anchor.bin", "anchor.bin.pending", "record", "pending" })
+            foreach (string name in new[] { "key.bin", "key.bin.pending", "anchor.bin", "anchor.bin.pending", "record", "pending",
+                ProtectedStorage.TransactionLockFile })
                 File.Delete(Path.Combine(root.FullName, name));
             root.Delete(false);
         }
@@ -415,20 +445,22 @@ internal static class BatchExecution
             }
             var store = New();
             var caller = new OperationConsent.Caller(
-                new System.Security.Principal.SecurityIdentifier("S-1-5-21-1-2-3-1001"), 1);
-            var done = OperationConsent.Apply(caller, caller, () => ids.Select(id =>
-            {
-                var target = HelperPlan.Resolve(id);
-                int? before = store.Read(id);
-                string status = before is null ? "Absent" : before == target.Value ? "Matches" : "Differs";
-                return TransactionEngine.Prepare(new(id, status, before), target.Value);
-            }).ToArray(), plan => plan.Count == ids.Length,
-                plan => Execute(store, plan.Select(row => row.PolicyId).ToArray(), key));
+                new System.Security.Principal.SecurityIdentifier("S-1-5-21-1-2-3-1001"), 1, 10);
+            var done = new OperationConsent().Apply(caller, caller, () => ReadPlan(store, ids),
+                plan => plan.Count == ids.Length, () => new MemoryStream(), plan => ExecuteApproved(store, plan, key));
             if (done.Status != "Verified" || ids.Any(id => store.Read(id) != 1))
                 throw new Exception("Batch execution failed");
             if (!Recover(store, key, done, done.Anchor).SequenceEqual(new[] { "Restored", "Restored" }) ||
                 store.Read(ids[0]) != 0 || store.Read(ids[1]) is not null || store.Read(ids[2]) != 1)
                 throw new Exception("Batch rollback failed");
+            done = new OperationConsent().Apply(caller, caller, () => ReadPlan(store, ids),
+                _ => true, () => new MemoryStream(), plan =>
+            {
+                store.Write(ids[1], 2);
+                return ExecuteApproved(store, plan, key);
+            });
+            if (done.Status != "Conflict" || store.Read(ids[0]) != 0 || store.Read(ids[1]) != 2)
+                throw new Exception("Execution replaced the approved original values");
             store = New();
             var interrupted = Execute(store, ids, key, 1);
             if (interrupted.Status != "IntentRecorded" ||

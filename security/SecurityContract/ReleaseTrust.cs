@@ -28,7 +28,8 @@ internal static class ReleaseTrust
 
     // The publisher pin and release floor come from independent trust state.
     private static string? ValidateManifest(byte[] payload, byte[] signature,
-        RSA key, byte[] pin, long minimumSequence, byte[] floorDigest, out byte[]? executableDigest)
+        RSA key, byte[] pin, long minimumSequence, byte[] floorDigest, out byte[]? executableDigest,
+        bool requireApprovedSequence = false)
     {
         executableDigest = null;
         if (minimumSequence < 1 || floorDigest.Length != 32 || pin.Length != 32 || key.KeySize is < 3072 or > 8192 ||
@@ -60,6 +61,7 @@ internal static class ReleaseTrust
                 return "InvalidManifest";
             var digest = Convert.FromHexString(hex);
             if (sequence < minimumSequence) return "OlderRelease";
+            if (requireApprovedSequence && sequence > minimumSequence) return "ReleaseNotApproved";
             if (sequence == minimumSequence && !CryptographicOperations.FixedTimeEquals(digest, floorDigest))
                 return "ReleaseSequenceConflict";
             executableDigest = digest;
@@ -69,25 +71,54 @@ internal static class ReleaseTrust
         { return "InvalidManifest"; }
     }
 
-    internal static void RecordInitialRelease(SafeFileHandle storage, byte[] payload, byte[] signature,
-        RSA key, byte[] pin, long minimumSequence, byte[] floorDigest)
+    internal static void RecordInitialRelease(SafeFileHandle storage, string anchorPath,
+        IReadOnlyList<string> directories, byte[] payload, byte[] signature,
+        RSA key, byte[] pin, long minimumSequence, byte[] floorDigest, PublisherTrust.Pin publisher)
     {
-        string? rejection = ValidateManifest(payload, signature, key, pin, minimumSequence, floorDigest, out _);
-        if (rejection is not null) throw new InvalidDataException(rejection);
+        ArgumentNullException.ThrowIfNull(publisher);
+        RecordInitialReleaseCore(storage, anchorPath, directories, payload, signature, key, pin, minimumSequence,
+            floorDigest, publisher);
+    }
+
+    internal static void RecordInitialReleaseFixture(SafeFileHandle storage, string anchorPath,
+        IReadOnlyList<string> directories, byte[] payload, byte[] signature,
+        RSA key, byte[] pin, long minimumSequence, byte[] floorDigest) =>
+        RecordInitialReleaseCore(storage, anchorPath, directories, payload, signature, key, pin, minimumSequence,
+            floorDigest, null);
+
+    private static void RecordInitialReleaseCore(SafeFileHandle storage, string anchorPath,
+        IReadOnlyList<string> directories, byte[] payload, byte[] signature,
+        RSA key, byte[] pin, long minimumSequence, byte[] floorDigest, PublisherTrust.Pin? publisher)
+    {
         RequireProtectedStorage(storage);
-        using var handle = RelativeDirectory.CreateProtectedFile(storage, AcceptedReleaseFile);
-        using var stream = new FileStream(handle, FileAccess.Write);
-        Span<byte> header = stackalloc byte[RecordHeaderSize];
-        BinaryPrimitives.WriteInt32LittleEndian(header, payload.Length);
-        BinaryPrimitives.WriteInt32LittleEndian(header[4..], signature.Length);
-        stream.Write(header);
-        stream.Write(payload);
-        stream.Write(signature);
-        stream.Flush(true);
+        payload = (byte[])payload.Clone();
+        signature = (byte[])signature.Clone();
+        using var verified = OpenProtectedRelease(anchorPath, directories, payload, signature,
+            key, pin, minimumSequence, floorDigest, publisher);
+        var record = new byte[RecordHeaderSize + payload.Length + signature.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(record, payload.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(record.AsSpan(4), signature.Length);
+        payload.CopyTo(record, RecordHeaderSize);
+        signature.CopyTo(record, RecordHeaderSize + payload.Length);
+        RelativeDirectory.PublishProtectedFile(storage, AcceptedReleaseFile, record);
     }
 
     internal static VerifiedRelease OpenRecordedRelease(SafeFileHandle storage,
-        string anchorPath, IReadOnlyList<string> directories, RSA key, byte[] pin, long minimumSequence, byte[] floorDigest)
+        string anchorPath, IReadOnlyList<string> directories, RSA key, byte[] pin, long minimumSequence,
+        byte[] floorDigest, PublisherTrust.Pin publisher)
+    {
+        ArgumentNullException.ThrowIfNull(publisher);
+        return OpenRecordedReleaseCore(storage, anchorPath, directories, key, pin, minimumSequence, floorDigest, publisher);
+    }
+
+    internal static VerifiedRelease OpenRecordedReleaseFixture(SafeFileHandle storage,
+        string anchorPath, IReadOnlyList<string> directories, RSA key, byte[] pin, long minimumSequence,
+        byte[] floorDigest) =>
+        OpenRecordedReleaseCore(storage, anchorPath, directories, key, pin, minimumSequence, floorDigest, null);
+
+    private static VerifiedRelease OpenRecordedReleaseCore(SafeFileHandle storage,
+        string anchorPath, IReadOnlyList<string> directories, RSA key, byte[] pin, long minimumSequence,
+        byte[] floorDigest, PublisherTrust.Pin? publisher)
     {
         RequireProtectedStorage(storage);
         using var handle = RelativeDirectory.OpenFile(storage, AcceptedReleaseFile);
@@ -107,7 +138,8 @@ internal static class ReleaseTrust
         var signature = new byte[signatureLength];
         stream.ReadExactly(payload);
         stream.ReadExactly(signature);
-        return OpenProtectedRelease(anchorPath, directories, payload, signature, key, pin, minimumSequence, floorDigest);
+        return OpenProtectedRelease(anchorPath, directories, payload, signature, key, pin, minimumSequence, floorDigest,
+            publisher);
     }
 
     private static void RequireProtectedStorage(SafeFileHandle storage)
@@ -117,22 +149,31 @@ internal static class ReleaseTrust
             throw new UnauthorizedAccessException("Unsafe accepted release storage permissions");
     }
 
-    internal static VerifiedRelease OpenProtectedRelease(string anchorPath, IReadOnlyList<string> directories,
+    private static VerifiedRelease OpenProtectedRelease(string anchorPath, IReadOnlyList<string> directories,
         byte[] payload, byte[] signature,
-        RSA key, byte[] pin, long minimumSequence, byte[] floorDigest)
+        RSA key, byte[] pin, long minimumSequence, byte[] floorDigest, PublisherTrust.Pin? publisher)
     {
-        string? rejection = ValidateManifest(payload, signature, key, pin, minimumSequence, floorDigest, out byte[]? digest);
+        string? rejection = ValidateManifest(payload, signature, key, pin, minimumSequence, floorDigest, out byte[]? digest,
+            requireApprovedSequence: publisher is not null);
         if (rejection is not null || digest is null)
             throw new InvalidDataException(rejection ?? "InvalidManifest");
         var chain = InstallationReadiness.OpenProtectedChain(anchorPath, directories);
+        FileStream? executable = null;
         try
         {
-            var executable = ProtectedInstallation.OpenVerifiedExecutable(chain.Leaf, digest);
+            executable = ProtectedInstallation.OpenVerifiedExecutable(chain.Leaf, digest);
+            if (publisher is not null)
+            {
+                PublisherTrust.Verify(executable.SafeFileHandle, publisher);
+                if (!InstallationReadiness.MatchDigest(executable, digest))
+                    throw new IOException("Executable digest did not match after Authenticode verification");
+            }
             return new VerifiedRelease(executable, chain);
         }
         catch
         {
-            chain.Dispose();
+            try { executable?.Dispose(); }
+            finally { chain.Dispose(); }
             throw;
         }
     }
@@ -185,6 +226,14 @@ internal static class ReleaseTrust
             }
             var (current, signature) = SignFixture(key, 2, floorDigest);
             Check(current, signature, key, pin, 2, "IntegrityVerifiedOnly");
+            using (var unsigned = RelativeDirectory.OpenFile(directory, FileName))
+            {
+                bool rejected = false;
+                try { PublisherTrust.Verify(unsigned, new(new byte[32])); }
+                catch (InvalidDataException ex) when (ex.Message.StartsWith("Windows rejected Authenticode trust:", StringComparison.Ordinal))
+                { rejected = true; }
+                if (!rejected) throw new InvalidOperationException("Unsigned executable accepted by Windows trust");
+            }
             Check(current, signature, key, pin, 3, "OlderRelease");
             Check(current, signature, other, pin, 2, "TrustUnavailable");
             Check(current, signature, key, pin, 0, "TrustUnavailable");
@@ -195,6 +244,8 @@ internal static class ReleaseTrust
             Check(reused.Payload, reused.Signature, key, pin, 2, "ReleaseSequenceConflict");
             var newer = SignFixture(key, 3, replacementDigest);
             Check(newer.Payload, newer.Signature, key, pin, 2, "IntegrityVerifiedOnly");
+            if (ValidateManifest(newer.Payload, newer.Signature, key, pin, 2, floorDigest, out _, true) != "ReleaseNotApproved")
+                throw new InvalidOperationException("A new release without independent approval was accepted");
             File.WriteAllBytes(file, bytes);
             var altered = (byte[])current.Clone();
             altered[0] ^= 1;

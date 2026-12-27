@@ -24,6 +24,17 @@ internal static class RelativeDirectory
     {
         public IntPtr Status, Information;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileRenameInformation
+    {
+        public uint Replace;
+        public IntPtr RootDirectory;
+        public uint FileNameLength;
+        public ushort FileName;
+    }
+    [DllImport("ntdll.dll")]
+    private static extern int NtSetInformationFile(SafeFileHandle file, out IoStatus status,
+        [In] byte[] information, int length, int informationClass);
     [DllImport("ntdll.dll")]
     private static extern int NtCreateFile(out SafeFileHandle handle, uint access,
         ref ObjectAttributes attributes, out IoStatus status, IntPtr allocationSize,
@@ -65,7 +76,8 @@ internal static class RelativeDirectory
     }
 
     internal static SafeFileHandle Open(SafeFileHandle parent, string name) => OpenChild(parent, name, true);
-    internal static SafeFileHandle OpenFile(SafeFileHandle parent, string name) => OpenChild(parent, name, false);
+    internal static SafeFileHandle OpenFile(SafeFileHandle parent, string name, bool exclusive = false) =>
+        OpenChild(parent, name, false, exclusive: exclusive);
 
     internal static SafeFileHandle CreateProtectedDirectory(SafeFileHandle parent, string name) =>
         CreateProtectedChild(parent, name, true, InstallationLocations.StorageSddl);
@@ -73,14 +85,55 @@ internal static class RelativeDirectory
     internal static SafeFileHandle CreateProtectedFile(SafeFileHandle parent, string name) =>
         CreateProtectedChild(parent, name, false, "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)");
 
-    private static SafeFileHandle CreateProtectedChild(SafeFileHandle parent, string name, bool directory, string sddl)
+    internal static void PublishProtectedFile(SafeFileHandle directory, string name, ReadOnlySpan<byte> contents)
+    {
+        ValidateName(name);
+        using var pending = CreateProtectedChild(directory, $"pending-{Guid.NewGuid():N}.tmp", false,
+            "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)", deleteAccess: true);
+        using var stream = new FileStream(pending, FileAccess.Write, bufferSize: 1);
+        bool published = false;
+        try
+        {
+            stream.Write(contents);
+            stream.Flush(true);
+            RenameNewFile(pending, name);
+            published = true;
+        }
+        finally
+        {
+            if (!published)
+            {
+                const int fileDispositionInformation = 13;
+                int status = NtSetInformationFile(pending, out _, [1], 1, fileDispositionInformation);
+                if (status != 0)
+                    throw new IOException($"Could not discard unpublished protected file: 0x{status:X8}");
+            }
+        }
+    }
+
+    private static void RenameNewFile(SafeFileHandle file, string name)
+    {
+        const int fileRenameInformation = 10;
+        int lengthOffset = Marshal.OffsetOf<FileRenameInformation>(nameof(FileRenameInformation.FileNameLength)).ToInt32();
+        int nameOffset = Marshal.OffsetOf<FileRenameInformation>(nameof(FileRenameInformation.FileName)).ToInt32();
+        byte[] encoded = System.Text.Encoding.Unicode.GetBytes(name);
+        // Null root and a single component rename the opened file within its current directory.
+        var rename = new byte[Marshal.SizeOf<FileRenameInformation>() + encoded.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(rename.AsSpan(lengthOffset), encoded.Length);
+        encoded.CopyTo(rename.AsSpan(nameOffset));
+        int status = NtSetInformationFile(file, out _, rename, rename.Length, fileRenameInformation);
+        if (status != 0) throw new IOException($"Protected file publication failed: 0x{status:X8}");
+    }
+
+    private static SafeFileHandle CreateProtectedChild(SafeFileHandle parent, string name, bool directory, string sddl,
+        bool deleteAccess = false)
     {
         if (!StoragePreflight.AncestorDescriptor(HandleSecurity.Read(parent)))
             throw new UnauthorizedAccessException("Unsafe provisioning parent permissions");
         var descriptor = new RawSecurityDescriptor(sddl);
         byte[] security = new byte[descriptor.BinaryLength];
         descriptor.GetBinaryForm(security, 0);
-        var handle = OpenChild(parent, name, directory, security);
+        var handle = OpenChild(parent, name, directory, security, deleteAccess);
         try
         {
             if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(handle, file: !directory)))
@@ -94,12 +147,18 @@ internal static class RelativeDirectory
         }
     }
 
-    private static SafeFileHandle OpenChild(SafeFileHandle parent, string name, bool directory, byte[]? security = null)
+    private static void ValidateName(string name)
     {
         if (name.Length is < 1 or > 100 || name is "." or ".." ||
             name.EndsWith('.') || name.EndsWith(' ') ||
             name.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ' ')))
             throw new IOException("Invalid relative directory name");
+    }
+
+    private static SafeFileHandle OpenChild(SafeFileHandle parent, string name, bool directory, byte[]? security = null,
+        bool deleteAccess = false, bool exclusive = false)
+    {
+        ValidateName(name);
         BoundaryFixture.InspectDirectory(parent);
         IntPtr buffer = IntPtr.Zero, descriptor = IntPtr.Zero;
         GCHandle securityPin = default;
@@ -119,7 +178,8 @@ internal static class RelativeDirectory
             const uint fileOpen = 1, fileCreate = 2, readAccess = 0x120081, writeData = 2;
             bool create = security is not null;
             uint access = create && !directory ? readAccess | writeData : readAccess;
-            uint sharing = directory ? 3u : create ? 0u : 1u;
+            if (deleteAccess) access |= 0x10000;
+            uint sharing = directory ? 3u : create || exclusive ? 0u : 1u;
             int status = NtCreateFile(out var handle, access, ref attributes, out _,
                 IntPtr.Zero, 0, sharing, create ? fileCreate : fileOpen,
                 directory ? 0x200021u : 0x200060u, IntPtr.Zero, 0);

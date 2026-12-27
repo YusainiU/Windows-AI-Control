@@ -1,9 +1,27 @@
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
 
 internal static class ProtectedStorage
 {
+    internal const string TransactionLockFile = "transaction.lock";
+
+    internal static SafeFileHandle AcquireTransactionLock(SafeFileHandle storage)
+    {
+        if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(storage)))
+            throw new UnauthorizedAccessException("Transaction lock directory is outside protected storage");
+        var gate = RelativeDirectory.OpenFile(storage, TransactionLockFile, exclusive: true);
+        try
+        {
+            if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(gate, file: true)) ||
+                RandomAccess.GetLength(gate) != 0)
+                throw new UnauthorizedAccessException("Invalid protected transaction lock");
+            return gate;
+        }
+        catch { gate.Dispose(); throw; }
+    }
+
     // Explicit CI-only acceptance command. No production paths or caller paths.
     internal static void SelfTest()
     {

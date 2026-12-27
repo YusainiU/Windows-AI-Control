@@ -106,7 +106,14 @@ internal sealed class OperationPipe : IDisposable
         await server.WriteAsync(response, timeout.Token).ConfigureAwait(false);
     }
 
-    internal static async Task<byte[]> ExchangeAsync(Guid invocation, SafeProcessHandle launchedHelper,
+    internal static Task<byte[]> ExchangeVerifiedAsync(Guid invocation, SafeProcessHandle launchedHelper,
+        ReleaseTrust.VerifiedRelease release, ReadOnlyMemory<byte> request, CancellationToken cancellation)
+    {
+        ProtectedInstallation.BindProcessImage(launchedHelper, release.Executable.SafeFileHandle);
+        return ExchangeAsync(invocation, launchedHelper, request, cancellation);
+    }
+
+    private static async Task<byte[]> ExchangeAsync(Guid invocation, SafeProcessHandle launchedHelper,
         ReadOnlyMemory<byte> request, CancellationToken cancellation)
     {
         CheckMessageSize(request.Length);
@@ -161,6 +168,8 @@ internal sealed class OperationPipe : IDisposable
         var caller = WindowsCaller.Read(identity);
         using var process = Process.GetCurrentProcess();
         if (caller.SessionId != process.SessionId) throw new InvalidOperationException("Token session did not match the process");
+        using (var ownImage = File.OpenHandle(Environment.ProcessPath ?? throw new IOException("Missing test process image")))
+            ProtectedInstallation.BindProcessImage(process.SafeHandle, ownImage);
         Guid invocation = Guid.NewGuid();
         using var pipe = new OperationPipe(invocation, (uint)process.Id, caller);
         byte[] request = [1, 2, 3];

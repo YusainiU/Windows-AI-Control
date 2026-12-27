@@ -6,7 +6,9 @@ internal static class SecurityContract
     private static readonly HashSet<string> Allowed = new(StringComparer.Ordinal)
     { "NotepadAI", "PaintCreator", "PaintCocreator", "PaintGenerativeFill" };
 
-    internal static string[] ParsePreview(byte[] input)
+    internal static string[] ParsePreview(byte[] input) => ParsePolicyRequest(input, "Preview");
+
+    internal static string[] ParsePolicyRequest(byte[] input, string action)
     {
         if (input.Length is 0 or > 8192) throw new FormatException("Request size");
         using var doc = JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth = 8 });
@@ -19,7 +21,7 @@ internal static class SecurityContract
         if (fields.Count != 3 || root.GetProperty("Schema").ValueKind != JsonValueKind.Number ||
             !root.GetProperty("Schema").TryGetInt32(out int schema) || schema != 1 ||
             root.GetProperty("Action").ValueKind != JsonValueKind.String ||
-            root.GetProperty("Action").GetString() != "Preview")
+            root.GetProperty("Action").GetString() != action)
             throw new FormatException("Unsupported request");
         var ids = root.GetProperty("PolicyIds");
         if (ids.ValueKind != JsonValueKind.Array || ids.GetArrayLength() is < 1 or > 4)

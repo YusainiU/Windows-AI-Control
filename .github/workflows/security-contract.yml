@@ -52,6 +52,8 @@ jobs:
         run: |
           $result = & ./native-preview/SecurityContract.exe --installation-readiness | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $result.Status -cne 'Blocked' -or $result.WriteAllowed -ne $false -or !$result.StorageInspection -or !$result.HelperInspection) { throw 'Readiness contract failed' }
+          if ($result.OfflineReplay.Freshness -cne 'Unestablished' -or !$result.OfflineReplay.Device -or !$result.ExecutableAnchor.Status) { throw 'Offline readiness contract failed' }
+          $result | Select-Object OfflineReplay, ExecutableAnchor | ConvertTo-Json -Compress
 
       - name: Protected storage acceptance on disposable runner
         shell: pwsh

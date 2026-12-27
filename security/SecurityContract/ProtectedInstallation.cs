@@ -2,12 +2,32 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
+using System.Runtime.InteropServices;
+using System.ComponentModel;
+using System.Text;
 
 internal static class ProtectedInstallation
 {
-    internal static FileStream OpenVerifiedExecutable(SafeFileHandle directory, byte[] expectedDigest)
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags,
+        StringBuilder name, ref uint size);
+
+    internal static void BindProcessImage(SafeProcessHandle process, SafeFileHandle verifiedExecutable)
     {
-        if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(directory)))
+        var name = new StringBuilder(32768);
+        uint length = (uint)name.Capacity;
+        if (!QueryFullProcessImageNameW(process, 0, name, ref length))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        string path = name.ToString();
+        if (!Path.IsPathFullyQualified(path)) throw new IOException("Launched process did not resolve to a file");
+        using var image = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (BoundaryFixture.Inspect(image) != BoundaryFixture.Inspect(verifiedExecutable))
+            throw new UnauthorizedAccessException("The launched image differs from the retained verified executable");
+    }
+    internal static FileStream OpenVerifiedExecutable(SafeFileHandle directory, byte[] expectedDigest, bool executable = false)
+    {
+        if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(directory), executable))
             throw new UnauthorizedAccessException("Unsafe executable directory permissions");
         if (!RelativeDirectory.ContainsOnly(directory, ReleaseTrust.FileName))
             throw new IOException("Unexpected executable directory inventory");
@@ -15,7 +35,7 @@ internal static class ProtectedInstallation
         FileStream? stream = null;
         try
         {
-            if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(handle, true)))
+            if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(handle, true), executable))
                 throw new UnauthorizedAccessException("Unsafe executable permissions");
             stream = new FileStream(handle, FileAccess.Read);
             if (!InstallationReadiness.MatchDigest(stream, expectedDigest))
@@ -116,6 +136,7 @@ internal static class ProtectedInstallation
             ExpectRejection<UnauthorizedAccessException>(() => OpenRelease().Dispose());
             File.WriteAllBytes(releaseRecord, [1]);
             ExpectRejection<InvalidDataException>(() => OpenRelease().Dispose());
+            ReleaseTrust.InstalledReleaseFixture(root);
         }
         finally
         {

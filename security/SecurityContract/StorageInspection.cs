@@ -7,6 +7,7 @@ internal static class StorageInspection
 {
     private const string SystemSid = "S-1-5-18";
     private const string AdminSid = "S-1-5-32-544";
+    private const string UsersSid = "S-1-5-32-545";
     internal static bool Trusted(string sid) => sid is SystemSid or AdminSid;
     // Conservative leaf ACL screening only. Not a path or privilege boundary.
     internal static bool AcceptRule(string sid, int rights, bool allow)
@@ -25,22 +26,30 @@ internal static class StorageInspection
         if (acl.GetOwner(typeof(SecurityIdentifier)) is not SecurityIdentifier owner || !Trusted(owner.Value)) return false;
         return InspectDescriptor(new RawSecurityDescriptor(acl.GetSecurityDescriptorBinaryForm(), 0));
     }
-    internal static bool InspectDescriptor(RawSecurityDescriptor descriptor)
+    internal static bool InspectDescriptor(RawSecurityDescriptor descriptor, bool executable = false)
     {
         if (descriptor.Owner is null || !Trusted(descriptor.Owner.Value) ||
             (descriptor.ControlFlags & ControlFlags.DiscretionaryAclProtected) == 0 ||
             descriptor.DiscretionaryAcl is not RawAcl dacl) return false;
-        bool system = false, admin = false;
+        bool system = false, admin = false, users = false;
         foreach (GenericAce ace in dacl)
         {
             if (ace is not CommonAce rule || rule.IsCallback || rule.AceQualifier != AceQualifier.AccessAllowed ||
-                !Trusted(rule.SecurityIdentifier.Value) || (rule.AceFlags & AceFlags.Inherited) != 0) return false;
+                (rule.AceFlags & AceFlags.Inherited) != 0) return false;
+            if (!Trusted(rule.SecurityIdentifier.Value))
+            {
+                const int readAndExecute = (int)(FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize);
+                if (!executable || rule.SecurityIdentifier.Value != UsersSid || rule.AccessMask != readAndExecute ||
+                    rule.AceFlags != AceFlags.None) return false;
+                users = true;
+                continue;
+            }
             if ((rule.AceFlags & AceFlags.InheritOnly) != 0) continue;
             if ((rule.AccessMask & (int)FileSystemRights.FullControl) != (int)FileSystemRights.FullControl) continue;
             system |= rule.SecurityIdentifier.Value == SystemSid;
             admin |= rule.SecurityIdentifier.Value == AdminSid;
         }
-        return system && admin;
+        return system && admin && (!executable || users);
     }
     internal static void SelfTest()
     {

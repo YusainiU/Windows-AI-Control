@@ -1,4 +1,7 @@
 using System.Security.Principal;
+using System.Runtime.InteropServices;
+using System.Diagnostics;
+using Microsoft.Win32.SafeHandles;
 
 internal sealed class OperationConsent
 {
@@ -6,6 +9,45 @@ internal sealed class OperationConsent
     // Neither identity is accepted as a field in a request.
     internal sealed record Caller(SecurityIdentifier Sid, int SessionId, long LogonId);
     private int used;
+
+    [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int MessageBoxW(IntPtr window, string text, string caption, uint flags);
+
+    internal async Task<TResult> ApplyInteractiveAsync<TResult>(OperationPipe channel, SafeFileHandle storage,
+        Func<IReadOnlyList<TransactionEngine.Row>, TResult> execute)
+    {
+        var (initiator, peer, payload) = await channel.ReceiveAsync().ConfigureAwait(false);
+        if (WindowsCaller.ExpectedInitiator() != initiator)
+            throw new UnauthorizedAccessException("The interactive Windows caller could not be reverified");
+        string[] ids = SecurityContract.ParsePolicyRequest(payload, "Apply");
+        return Apply(initiator, peer, () => ids.Select(id =>
+        {
+            var target = HelperPlan.Resolve(id);
+            return TransactionEngine.Prepare(ReadOnlyRegistry.Read(target), target.Value);
+        }).ToArray(), ConfirmInHelper, () => ProtectedStorage.AcquireTransactionLock(storage), execute);
+    }
+
+    private static bool ConfirmInHelper(IReadOnlyList<TransactionEngine.Row> plan)
+    {
+        const uint okCancel = 0x1, warning = 0x30, defaultCancel = 0x100, taskModal = 0x2000, foreground = 0x10000;
+        long shown = Stopwatch.GetTimestamp();
+        int response = MessageBoxW(IntPtr.Zero, DescribePlan(plan), "Windows AI Control — confirm changes",
+            okCancel | warning | defaultCancel | taskModal | foreground);
+        return response == 1 && Stopwatch.GetElapsedTime(shown) <= TimeSpan.FromSeconds(90);
+    }
+
+    private static string DescribePlan(IReadOnlyList<TransactionEngine.Row> plan)
+    {
+        var entries = plan.Select(row =>
+        {
+            var target = HelperPlan.Resolve(row.PolicyId);
+            string before = row.Before is int value ? FormattableString.Invariant($"DWORD {value}") : "value absent";
+            return FormattableString.Invariant(
+                $"HKLM\\{target.Subkey}\\{target.Name}\n  {before} → DWORD {row.Desired}");
+        });
+        return "Apply these machine-wide registry settings (64-bit view)?\n\n" + string.Join("\n\n", entries);
+    }
 
     // Consent is scoped to one helper invocation and consumed by the immediate continuation.
     internal TResult Apply<TResult>(Caller initiatingCaller, Caller connectedCaller,
@@ -47,6 +89,10 @@ internal sealed class OperationConsent
     {
         var caller = new Caller(new SecurityIdentifier("S-1-5-21-1-2-3-1001"), 1, 10);
         var plan = new TransactionEngine.Row("NotepadAI", "WouldSet", 0, 1);
+        string details = DescribePlan([plan, new("PaintCreator", "WouldCreate", null, 1)]);
+        if (!details.Contains("DisableAIFeatures\n  DWORD 0 → DWORD 1", StringComparison.Ordinal) ||
+            !details.Contains("DisableImageCreator\n  value absent → DWORD 1", StringComparison.Ordinal))
+            throw new InvalidOperationException("Confirmation details did not match the planned registry values");
         int confirmations = 0, executions = 0;
         using var gate = new MemoryStream();
         IDisposable AcquireLock() => gate;

@@ -5,6 +5,10 @@ using Microsoft.Win32.SafeHandles;
 
 internal static class RelativeDirectory
 {
+    private sealed class FileOperationException(int status) : IOException($"Relative file operation failed: 0x{status:X8}")
+    {
+        internal bool Missing => status == unchecked((int)0xC0000034);
+    }
     [StructLayout(LayoutKind.Sequential)]
     private struct UnicodeString
     {
@@ -85,18 +89,75 @@ internal static class RelativeDirectory
     internal static SafeFileHandle CreateProtectedFile(SafeFileHandle parent, string name) =>
         CreateProtectedChild(parent, name, false, "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)");
 
+    internal static SafeFileHandle OpenExecutableDirectory(SafeFileHandle parent, string name, bool createIfMissing = false,
+        bool programFilesParent = false)
+    {
+        SafeFileHandle handle;
+        try { handle = Open(parent, name); }
+        catch (FileOperationException ex) when (ex.Missing && createIfMissing)
+        {
+            return CreateProtectedChild(parent, name, true, InstallationLocations.ExecutableSddl, executable: true,
+                programFilesParent: programFilesParent);
+        }
+        try
+        {
+            if (BoundaryFixture.InspectDirectory(handle).Volume != BoundaryFixture.InspectDirectory(parent).Volume ||
+                !StorageInspection.InspectDescriptor(HandleSecurity.Read(handle), executable: true))
+                throw new UnauthorizedAccessException("Unsafe executable directory");
+            return handle;
+        }
+        catch { handle.Dispose(); throw; }
+    }
+
+    internal static SafeFileHandle? OpenFileIfPresent(SafeFileHandle parent, string name)
+    {
+        try { return OpenFile(parent, name); }
+        catch (FileOperationException ex) when (ex.Missing) { return null; }
+    }
+
     internal static void PublishProtectedFile(SafeFileHandle directory, string name, ReadOnlySpan<byte> contents)
     {
+        byte[] data = contents.ToArray();
+        PublishFile(directory, null, name, stream => stream.Write(data), executable: false);
+    }
+
+    internal static void PublishExecutable(SafeFileHandle staging, SafeFileHandle target, Stream source,
+        byte[] digest)
+    {
+        if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(target), executable: true) ||
+            BoundaryFixture.InspectDirectory(staging).Volume != BoundaryFixture.InspectDirectory(target).Volume)
+            throw new UnauthorizedAccessException("Unsafe executable publication directory");
+        PublishFile(staging, target, ReleaseTrust.FileName, stream =>
+        {
+            const int maximum = 128 * 1024 * 1024;
+            var buffer = new byte[65536];
+            int total = 0;
+            int read;
+            while ((read = source.Read(buffer)) != 0)
+            {
+                total += read;
+                if (total > maximum) throw new InvalidDataException("Executable exceeds release size limit");
+                stream.Write(buffer, 0, read);
+            }
+            if (!InstallationReadiness.MatchDigest(stream, digest))
+                throw new InvalidDataException("Staged executable does not match the signed release");
+        }, executable: true);
+    }
+
+    private static void PublishFile(SafeFileHandle directory, SafeFileHandle? target, string name,
+        Action<FileStream> write, bool executable)
+    {
         ValidateName(name);
+        string sddl = executable ? InstallationLocations.ExecutableSddl : "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)";
         using var pending = CreateProtectedChild(directory, $"pending-{Guid.NewGuid():N}.tmp", false,
-            "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)", deleteAccess: true);
-        using var stream = new FileStream(pending, FileAccess.Write, bufferSize: 1);
+            sddl, deleteAccess: true, executable: executable);
+        using var stream = new FileStream(pending, FileAccess.ReadWrite, bufferSize: 1);
         bool published = false;
         try
         {
-            stream.Write(contents);
+            write(stream);
             stream.Flush(true);
-            RenameNewFile(pending, name);
+            RenameNewFile(pending, target, name);
             published = true;
         }
         finally
@@ -111,24 +172,38 @@ internal static class RelativeDirectory
         }
     }
 
-    private static void RenameNewFile(SafeFileHandle file, string name)
+    private static void RenameNewFile(SafeFileHandle file, SafeFileHandle? target, string name)
     {
         const int fileRenameInformation = 10;
         int lengthOffset = Marshal.OffsetOf<FileRenameInformation>(nameof(FileRenameInformation.FileNameLength)).ToInt32();
         int nameOffset = Marshal.OffsetOf<FileRenameInformation>(nameof(FileRenameInformation.FileName)).ToInt32();
         byte[] encoded = System.Text.Encoding.Unicode.GetBytes(name);
-        // Null root and a single component rename the opened file within its current directory.
+        int rootOffset = Marshal.OffsetOf<FileRenameInformation>(nameof(FileRenameInformation.RootDirectory)).ToInt32();
         var rename = new byte[Marshal.SizeOf<FileRenameInformation>() + encoded.Length];
         BinaryPrimitives.WriteInt32LittleEndian(rename.AsSpan(lengthOffset), encoded.Length);
         encoded.CopyTo(rename.AsSpan(nameOffset));
-        int status = NtSetInformationFile(file, out _, rename, rename.Length, fileRenameInformation);
-        if (status != 0) throw new IOException($"Protected file publication failed: 0x{status:X8}");
+        bool retained = false;
+        try
+        {
+            if (target is not null)
+            {
+                target.DangerousAddRef(ref retained);
+                nint root = target.DangerousGetHandle();
+                MemoryMarshal.Write(rename.AsSpan(rootOffset), in root);
+            }
+            int status = NtSetInformationFile(file, out _, rename, rename.Length, fileRenameInformation);
+            if (status != 0) throw new IOException($"Protected file publication failed: 0x{status:X8}");
+        }
+        finally { if (retained) target!.DangerousRelease(); }
     }
 
     private static SafeFileHandle CreateProtectedChild(SafeFileHandle parent, string name, bool directory, string sddl,
-        bool deleteAccess = false)
+        bool deleteAccess = false, bool executable = false, bool programFilesParent = false)
     {
-        if (!StoragePreflight.AncestorDescriptor(HandleSecurity.Read(parent)))
+        var ancestor = HandleSecurity.Read(parent);
+        if (!(programFilesParent ? StoragePreflight.WindowsExecutableAncestor(ancestor, volumeRoot: false) :
+            executable ? StorageInspection.InspectDescriptor(ancestor, executable: true) :
+            StoragePreflight.AncestorDescriptor(ancestor)))
             throw new UnauthorizedAccessException("Unsafe provisioning parent permissions");
         var descriptor = new RawSecurityDescriptor(sddl);
         byte[] security = new byte[descriptor.BinaryLength];
@@ -136,7 +211,7 @@ internal static class RelativeDirectory
         var handle = OpenChild(parent, name, directory, security, deleteAccess);
         try
         {
-            if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(handle, file: !directory)))
+            if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(handle, file: !directory), executable))
                 throw new UnauthorizedAccessException("Created object has unsafe permissions");
             return handle;
         }
@@ -186,7 +261,7 @@ internal static class RelativeDirectory
             if (status != 0 || handle.IsInvalid)
             {
                 handle.Dispose();
-                throw new IOException($"Relative file operation failed: 0x{status:X8}");
+                throw new FileOperationException(status);
             }
             try { if (directory) BoundaryFixture.InspectDirectory(handle); else BoundaryFixture.Inspect(handle); return handle; }
             catch { handle.Dispose(); throw; }

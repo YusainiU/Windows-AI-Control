@@ -95,12 +95,17 @@ internal static class ReleaseTrust
         signature = (byte[])signature.Clone();
         using var verified = OpenProtectedRelease(anchorPath, directories, payload, signature,
             key, pin, minimumSequence, floorDigest, publisher);
+        RelativeDirectory.PublishProtectedFile(storage, AcceptedReleaseFile, EncodeRecord(payload, signature));
+    }
+
+    private static byte[] EncodeRecord(byte[] payload, byte[] signature)
+    {
         var record = new byte[RecordHeaderSize + payload.Length + signature.Length];
         BinaryPrimitives.WriteInt32LittleEndian(record, payload.Length);
         BinaryPrimitives.WriteInt32LittleEndian(record.AsSpan(4), signature.Length);
         payload.CopyTo(record, RecordHeaderSize);
         signature.CopyTo(record, RecordHeaderSize + payload.Length);
-        RelativeDirectory.PublishProtectedFile(storage, AcceptedReleaseFile, record);
+        return record;
     }
 
     internal static VerifiedRelease OpenRecordedRelease(SafeFileHandle storage,
@@ -121,10 +126,26 @@ internal static class ReleaseTrust
         byte[] floorDigest, PublisherTrust.Pin? publisher)
     {
         RequireProtectedStorage(storage);
-        using var handle = RelativeDirectory.OpenFile(storage, AcceptedReleaseFile);
-        if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(handle, file: true)))
-            throw new UnauthorizedAccessException("Unsafe accepted release record permissions");
-        using var stream = new FileStream(handle, FileAccess.Read);
+        using var stream = OpenRecord(storage, AcceptedReleaseFile);
+        var (payload, signature) = ReadRecord(stream);
+        return OpenProtectedRelease(anchorPath, directories, payload, signature, key, pin, minimumSequence, floorDigest,
+            publisher);
+    }
+
+    private static FileStream OpenRecord(SafeFileHandle storage, string name)
+    {
+        var handle = RelativeDirectory.OpenFile(storage, name);
+        try
+        {
+            if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(handle, file: true)))
+                throw new UnauthorizedAccessException("Unsafe accepted release record permissions");
+            return new FileStream(handle, FileAccess.Read);
+        }
+        catch { handle.Dispose(); throw; }
+    }
+
+    private static (byte[] Payload, byte[] Signature) ReadRecord(FileStream stream)
+    {
         if (stream.Length is < RecordHeaderSize or > RecordHeaderSize + ManifestLimit + SignatureLimit)
             throw new InvalidDataException("Invalid accepted release record size");
         Span<byte> header = stackalloc byte[RecordHeaderSize];
@@ -138,8 +159,164 @@ internal static class ReleaseTrust
         var signature = new byte[signatureLength];
         stream.ReadExactly(payload);
         stream.ReadExactly(signature);
-        return OpenProtectedRelease(anchorPath, directories, payload, signature, key, pin, minimumSequence, floorDigest,
+        return (payload, signature);
+    }
+
+    // The installer provides the signed package stream and an independently approved
+    // release. This entry point stages protected files only and never starts them.
+    internal static void StageInstalledRelease(SafeFileHandle storage, Stream source, byte[] payload, byte[] signature,
+        RSA key, byte[] pin, long sequence, byte[] digest, PublisherTrust.Pin publisher)
+    {
+        ArgumentNullException.ThrowIfNull(publisher);
+        using var installation = InstallationLocations.OpenProgramFiles();
+        StageInstalledReleaseCore(storage, installation, source, payload, signature, key, pin, sequence, digest,
+            publisher, programFilesParent: true);
+    }
+
+    internal static VerifiedRelease OpenInstalledRelease(SafeFileHandle storage, RSA key, byte[] pin,
+        long sequence, byte[] digest, PublisherTrust.Pin publisher)
+    {
+        ArgumentNullException.ThrowIfNull(publisher);
+        return OpenInstalledReleaseCore(storage, InstallationLocations.OpenProgramFiles(), key, pin, sequence, digest,
             publisher);
+    }
+
+    private static string Slot(long sequence, byte[] digest)
+    {
+        if (sequence < 1 || digest.Length != 32) throw new InvalidDataException("Invalid independently approved release");
+        return $"release-{sequence:X16}-{Convert.ToHexString(digest)}";
+    }
+
+    private static void StageInstalledReleaseCore(SafeFileHandle storage, InstallationReadiness.DirectoryChain installation,
+        Stream source, byte[] payload, byte[] signature, RSA key, byte[] pin, long sequence, byte[] digest,
+        PublisherTrust.Pin? publisher, bool programFilesParent)
+    {
+        RequireProtectedStorage(storage);
+        using var locked = ProtectedStorage.AcquireTransactionLock(storage);
+        payload = (byte[])payload.Clone();
+        signature = (byte[])signature.Clone();
+        digest = (byte[])digest.Clone();
+        RequireApprovedManifest(payload, signature, key, pin, sequence, digest);
+        string name = Slot(sequence, digest);
+        using var product = RelativeDirectory.OpenExecutableDirectory(installation.Leaf,
+            InstallationLocations.ProductDirectory, createIfMissing: true, programFilesParent);
+        using var slot = RelativeDirectory.OpenExecutableDirectory(product, name, createIfMissing: true);
+        using (var existing = RelativeDirectory.OpenFileIfPresent(slot, FileName))
+        {
+            if (existing is null) RelativeDirectory.PublishExecutable(product, slot, source, digest);
+        }
+        using var verified = OpenCheckedExecutable(slot, digest, publisher, executableAcl: true);
+        string record = name + ".bin";
+        using (var existing = RelativeDirectory.OpenFileIfPresent(storage, record))
+        {
+            if (existing is null)
+            {
+                RelativeDirectory.PublishProtectedFile(storage, record, EncodeRecord(payload, signature));
+                return;
+            }
+        }
+        using var stored = OpenRecord(storage, record);
+        var (storedPayload, storedSignature) = ReadRecord(stored);
+        RequireApprovedManifest(storedPayload, storedSignature, key, pin, sequence, digest);
+    }
+
+    private static VerifiedRelease OpenInstalledReleaseCore(SafeFileHandle storage,
+        InstallationReadiness.DirectoryChain installation, RSA key, byte[] pin, long sequence, byte[] digest,
+        PublisherTrust.Pin? publisher)
+    {
+        try
+        {
+            RequireProtectedStorage(storage);
+            digest = (byte[])digest.Clone();
+            string name = Slot(sequence, digest);
+            using var record = OpenRecord(storage, name + ".bin");
+            var (payload, signature) = ReadRecord(record);
+            RequireApprovedManifest(payload, signature, key, pin, sequence, digest);
+            var product = RelativeDirectory.OpenExecutableDirectory(installation.Leaf, InstallationLocations.ProductDirectory);
+            installation.Retain(product);
+            var slot = RelativeDirectory.OpenExecutableDirectory(product, name);
+            installation.Retain(slot);
+            return new VerifiedRelease(OpenCheckedExecutable(slot, digest, publisher, executableAcl: true), installation);
+        }
+        catch { installation.Dispose(); throw; }
+    }
+
+    private static void RequireApprovedManifest(byte[] payload, byte[] signature, RSA key, byte[] pin,
+        long sequence, byte[] digest)
+    {
+        string? rejection = ValidateManifest(payload, signature, key, pin, sequence, digest, out _,
+            requireApprovedSequence: true);
+        if (rejection is not null) throw new InvalidDataException(rejection);
+    }
+
+    internal static void InstalledReleaseFixture(DirectoryInfo root)
+    {
+        using var signer = RSA.Create(3072);
+        byte[] pin = KeyId(signer);
+        byte[] initial = [10, 11, 12], update = [20, 21, 22];
+        byte[] initialDigest = SHA256.HashData(initial), updateDigest = SHA256.HashData(update);
+        string initialSlot = Slot(1, initialDigest), updateSlot = Slot(2, updateDigest);
+        string product = Path.Combine(root.FullName, InstallationLocations.ProductDirectory);
+        using var storage = DirectoryBoundary.Open(root.FullName);
+        RelativeDirectory.CreateProtectedFile(storage, ProtectedStorage.TransactionLockFile).Dispose();
+        InstallationReadiness.DirectoryChain OpenRoot()
+        {
+            var chain = new InstallationReadiness.DirectoryChain();
+            chain.Retain(DirectoryBoundary.Open(root.FullName));
+            return chain;
+        }
+        void Stage(byte[] source, long sequence, byte[] digest)
+        {
+            var (manifest, signature) = SignFixture(signer, sequence, digest);
+            using var input = new MemoryStream(source);
+            using var installation = OpenRoot();
+            StageInstalledReleaseCore(storage, installation, input, manifest, signature, signer, pin, sequence, digest,
+                publisher: null, programFilesParent: true);
+        }
+        void Check(long sequence, byte[] digest, byte firstByte)
+        {
+            using var installed = OpenInstalledReleaseCore(storage, OpenRoot(), signer, pin, sequence, digest,
+                publisher: null);
+            if (installed.Executable.ReadByte() != firstByte) throw new IOException("Wrong installed release");
+        }
+        try
+        {
+            Stage(initial, 1, initialDigest);
+            Check(1, initialDigest, initial[0]);
+            try
+            {
+                Stage(initial, 2, updateDigest);
+                throw new InvalidOperationException("Update with the wrong bytes was staged");
+            }
+            catch (InvalidDataException) { }
+            Stage(update, 2, updateDigest);
+            File.Delete(Path.Combine(root.FullName, updateSlot + ".bin"));
+            Check(1, initialDigest, initial[0]);
+            try
+            {
+                Check(2, updateDigest, update[0]);
+                throw new InvalidOperationException("A slot without the approved manifest was accepted");
+            }
+            catch (IOException) { }
+            Stage([], 2, updateDigest);
+            Check(2, updateDigest, update[0]);
+        }
+        finally
+        {
+            foreach (string slot in new[] { initialSlot, updateSlot })
+            {
+                string path = Path.Combine(product, slot);
+                if (Directory.Exists(path))
+                {
+                    File.Delete(Path.Combine(path, FileName));
+                    Directory.Delete(path);
+                }
+                File.Delete(Path.Combine(root.FullName, slot + ".bin"));
+            }
+            if (Directory.Exists(product)) Directory.Delete(product);
+            File.Delete(Path.Combine(root.FullName, ProtectedStorage.TransactionLockFile));
+        }
+        Console.WriteLine("Protected side-by-side installation and interrupted publication recovery passed");
     }
 
     private static void RequireProtectedStorage(SafeFileHandle storage)
@@ -161,13 +338,7 @@ internal static class ReleaseTrust
         FileStream? executable = null;
         try
         {
-            executable = ProtectedInstallation.OpenVerifiedExecutable(chain.Leaf, digest);
-            if (publisher is not null)
-            {
-                PublisherTrust.Verify(executable.SafeFileHandle, publisher);
-                if (!InstallationReadiness.MatchDigest(executable, digest))
-                    throw new IOException("Executable digest did not match after Authenticode verification");
-            }
+            executable = OpenCheckedExecutable(chain.Leaf, digest, publisher, executableAcl: false);
             return new VerifiedRelease(executable, chain);
         }
         catch
@@ -176,6 +347,23 @@ internal static class ReleaseTrust
             finally { chain.Dispose(); }
             throw;
         }
+    }
+
+    private static FileStream OpenCheckedExecutable(SafeFileHandle slot, byte[] digest,
+        PublisherTrust.Pin? publisher, bool executableAcl)
+    {
+        var executable = ProtectedInstallation.OpenVerifiedExecutable(slot, digest, executableAcl);
+        try
+        {
+            if (publisher is not null)
+            {
+                PublisherTrust.Verify(executable.SafeFileHandle, publisher);
+                if (!InstallationReadiness.MatchDigest(executable, digest))
+                    throw new IOException("Executable digest did not match after Authenticode verification");
+            }
+            return executable;
+        }
+        catch { executable.Dispose(); throw; }
     }
 
     private static Finding Verify(SafeFileHandle directory, byte[] payload, byte[] signature,

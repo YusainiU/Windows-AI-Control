@@ -6,11 +6,60 @@ using Microsoft.Win32.SafeHandles;
 internal static class ProtectedStorage
 {
     internal const string TransactionLockFile = "transaction.lock";
+    private const int CheckpointLength = 120, MaximumJournalLength = 100000;
+
+    internal static string CheckpointName(CheckpointTrust.Anchor anchor)
+    {
+        if (anchor.Transaction == Guid.Empty || anchor.Sequence < 1 ||
+            anchor.Digest.Length != 32 || anchor.KeyId.Length != 32)
+            throw new InvalidDataException("Independent checkpoint state is invalid");
+        return $"journal-{anchor.Sequence:X16}-{Convert.ToHexString(anchor.Digest)}.bin";
+    }
+
+    internal static void StageCheckpoint(SafeFileHandle storage, byte[] key, CheckpointTrust.Anchor proposed,
+        byte[] journal, byte[] checkpoint)
+    {
+        RequireDirectory(storage);
+        if (CheckpointTrust.Inspect(key, proposed, journal, checkpoint) != "ConsistentOnly")
+            throw new InvalidDataException("The staged checkpoint does not match its proposed state");
+        byte[] record = new byte[checkpoint.Length + journal.Length];
+        checkpoint.CopyTo(record, 0);
+        journal.CopyTo(record, checkpoint.Length);
+        RelativeDirectory.PublishProtectedFile(storage, CheckpointName(proposed), record);
+    }
+
+    // An independent authority provides the only acceptable checkpoint. A
+    // staged successor on disk cannot become current by being newer or validly signed.
+    internal static (byte[] Journal, byte[] Checkpoint) ReadCheckpoint(SafeFileHandle storage, byte[] key,
+        CheckpointTrust.Anchor? trusted)
+    {
+        if (trusted is null) throw new InvalidDataException("Independent checkpoint state is unavailable");
+        RequireDirectory(storage);
+        using var file = RelativeDirectory.OpenFile(storage, CheckpointName(trusted));
+        if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(file, file: true)))
+            throw new UnauthorizedAccessException("Unsafe checkpoint record permissions");
+        using var stream = new FileStream(file, FileAccess.Read);
+        long length = stream.Length;
+        if (length <= CheckpointLength || length > CheckpointLength + MaximumJournalLength)
+            throw new InvalidDataException("Invalid checkpoint record size");
+        var checkpoint = new byte[CheckpointLength];
+        var journal = new byte[(int)length - CheckpointLength];
+        stream.ReadExactly(checkpoint);
+        stream.ReadExactly(journal);
+        if (CheckpointTrust.Inspect(key, trusted, journal, checkpoint) != "ConsistentOnly")
+            throw new InvalidDataException("The persisted checkpoint does not match independent state");
+        return (journal, checkpoint);
+    }
+
+    private static void RequireDirectory(SafeFileHandle storage)
+    {
+        if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(storage)))
+            throw new UnauthorizedAccessException("Unsafe protected record directory");
+    }
 
     internal static SafeFileHandle AcquireTransactionLock(SafeFileHandle storage)
     {
-        if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(storage)))
-            throw new UnauthorizedAccessException("Transaction lock directory is outside protected storage");
+        RequireDirectory(storage);
         var gate = RelativeDirectory.OpenFile(storage, TransactionLockFile, exclusive: true);
         try
         {

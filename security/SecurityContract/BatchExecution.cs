@@ -200,8 +200,9 @@ internal static class BatchExecution
             var anchor = JsonSerializer.Deserialize<CheckpointTrust.Anchor>(
                 ProtectedData.Unprotect(Read("anchor.bin"), null, DataProtectionScope.LocalMachine));
             if (anchor is null) return 5;
-            var record = JsonSerializer.Deserialize<Result>(Read("record"));
-            if (record is null || CheckpointTrust.Inspect(key, anchor, record.Journal, record.Checkpoint) != "ConsistentOnly") return 6;
+            try { ProtectedStorage.ReadCheckpoint(handle, key, anchor); }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+            { return 6; }
             return 0;
         }
         finally { CryptographicOperations.ZeroMemory(key); }
@@ -229,6 +230,7 @@ internal static class BatchExecution
         acl.SetSecurityDescriptorSddlForm(InstallationLocations.StorageSddl);
         root.Create(acl);
         byte[] key = RandomNumberGenerator.GetBytes(32);
+        var checkpointNames = new List<string>();
         void Save(string name, byte[] bytes)
         {
             string pending = Path.Combine(root.FullName, name + ".pending");
@@ -265,7 +267,14 @@ internal static class BatchExecution
                 RelativeDirectory.Reject(() => ProtectedStorage.AcquireTransactionLock(handle));
                 return ExecuteApproved(store, plan, key, 1, record =>
                 {
-                    Persist(root.FullName, record);
+                    checkpointNames.Add(ProtectedStorage.CheckpointName(record.Anchor));
+                    ProtectedStorage.StageCheckpoint(handle, key, record.Anchor, record.Journal, record.Checkpoint);
+                    if (latest is not null)
+                    {
+                        var beforeAdvance = ProtectedStorage.ReadCheckpoint(handle, key, latest.Anchor);
+                        if (!beforeAdvance.Journal.SequenceEqual(latest.Journal))
+                            throw new InvalidOperationException("Staging advanced the trusted checkpoint");
+                    }
                     Save("anchor.bin", ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(record.Anchor), null, DataProtectionScope.LocalMachine));
                     previous = latest;
                     latest = record;
@@ -278,14 +287,16 @@ internal static class BatchExecution
             key = ProtectedData.Unprotect(Read("key.bin"), null, DataProtectionScope.LocalMachine);
             byte[] anchorBytes = ProtectedData.Unprotect(Read("anchor.bin"), null, DataProtectionScope.LocalMachine);
             var anchor = JsonSerializer.Deserialize<CheckpointTrust.Anchor>(anchorBytes) ?? throw new FormatException("Missing anchor");
-            var loaded = Reload(root.FullName, key, anchor);
+            var persisted = ProtectedStorage.ReadCheckpoint(handle, key, anchor);
+            var loaded = new Result(latest.Status, persisted.Journal, persisted.Checkpoint, anchor);
             if (!Recover(store, key, loaded, anchor).SequenceEqual(new[] { "OriginalObserved", "Restored" }) ||
                 store.Read(ids[0]) != 0 || store.Read(ids[1]) is not null)
                 throw new Exception("Protected recovery failed");
-            Persist(root.FullName, previous);
+            File.Copy(Path.Combine(root.FullName, ProtectedStorage.CheckpointName(previous.Anchor)),
+                Path.Combine(root.FullName, ProtectedStorage.CheckpointName(anchor)), overwrite: true);
             bool rejected = false;
-            try { Reload(root.FullName, key, anchor); }
-            catch (InvalidOperationException) { rejected = true; }
+            try { ProtectedStorage.ReadCheckpoint(handle, key, anchor); }
+            catch (InvalidDataException) { rejected = true; }
             if (!rejected || RunProtectedReader(token) != 6) throw new Exception("Protected stale record accepted");
         }
         finally
@@ -294,6 +305,7 @@ internal static class BatchExecution
             foreach (string name in new[] { "key.bin", "key.bin.pending", "anchor.bin", "anchor.bin.pending", "record", "pending",
                 ProtectedStorage.TransactionLockFile })
                 File.Delete(Path.Combine(root.FullName, name));
+            foreach (string name in checkpointNames) File.Delete(Path.Combine(root.FullName, name));
             root.Delete(false);
         }
         Console.WriteLine("Protected key, checkpoint and registry recovery integration passed");

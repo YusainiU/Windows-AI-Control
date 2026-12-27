@@ -1,9 +1,35 @@
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
 
 internal static class ProtectedInstallation
 {
+    internal static FileStream OpenVerifiedExecutable(SafeFileHandle directory, byte[] expectedDigest)
+    {
+        if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(directory)))
+            throw new UnauthorizedAccessException("Unsafe executable directory permissions");
+        if (!RelativeDirectory.ContainsOnly(directory, ReleaseTrust.FileName))
+            throw new IOException("Unexpected executable directory inventory");
+        var handle = RelativeDirectory.OpenFile(directory, ReleaseTrust.FileName);
+        FileStream? stream = null;
+        try
+        {
+            if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(handle, true)))
+                throw new UnauthorizedAccessException("Unsafe executable permissions");
+            stream = new FileStream(handle, FileAccess.Read);
+            if (!InstallationReadiness.MatchDigest(stream, expectedDigest))
+                throw new IOException("Executable digest mismatch");
+            return stream;
+        }
+        catch
+        {
+            stream?.Dispose();
+            handle.Dispose();
+            throw;
+        }
+    }
+
     // Disposable acceptance only. Never installs or executes a supplied binary.
     internal static void SelfTest()
     {
@@ -15,33 +41,99 @@ internal static class ProtectedInstallation
         var acl = new DirectorySecurity();
         acl.SetSecurityDescriptorSddlForm(InstallationLocations.StorageSddl);
         root.Create(acl);
-        string file = Path.Combine(root.FullName, ReleaseTrust.FileName);
+        const string product = "Windows AI Control";
+        const string intermediateName = "Program Files";
+        var intermediate = new DirectoryInfo(Path.Combine(root.FullName, intermediateName));
+        var install = new DirectoryInfo(Path.Combine(intermediate.FullName, product));
+        string file = Path.Combine(install.FullName, ReleaseTrust.FileName);
+        string extra = Path.Combine(install.FullName, "unexpected.dll");
+        string releaseRecord = Path.Combine(root.FullName, ReleaseTrust.AcceptedReleaseFile);
         try
         {
-            using var directory = DirectoryBoundary.Open(root.FullName);
-            if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(directory)))
-                throw new IOException("Installation directory rejected");
             byte[] content = [1, 2, 3, 4];
-            using (var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            { stream.Write(content); stream.Flush(true); }
-            var security = new FileSecurity();
-            security.SetSecurityDescriptorSddlForm("O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)");
-            new FileInfo(file).SetAccessControl(security);
-            using (var opened = RelativeDirectory.OpenFile(directory, ReleaseTrust.FileName))
+            using (var anchor = DirectoryBoundary.Open(root.FullName))
+            using (var parent = RelativeDirectory.CreateProtectedDirectory(anchor, intermediateName))
+            using (var directory = RelativeDirectory.CreateProtectedDirectory(parent, product))
             {
-                if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(opened, true)))
-                    throw new IOException("Protected executable ACL rejected");
+                using (var handle = RelativeDirectory.CreateProtectedFile(directory, ReleaseTrust.FileName))
+                using (var stream = new FileStream(handle, FileAccess.Write))
+                {
+                    stream.Write(content);
+                    stream.Flush(true);
+                }
+                ExpectRejection<IOException>(() => RelativeDirectory.CreateProtectedDirectory(parent, product).Dispose());
+                ExpectRejection<IOException>(() => RelativeDirectory.CreateProtectedFile(directory, ReleaseTrust.FileName).Dispose());
             }
-            if (!ReleaseTrust.InventoryFixture(root) ||
-                !InstallationReadiness.MatchDigest(directory, ReleaseTrust.FileName, SHA256.HashData(content)))
-                throw new IOException("Installation inventory or digest rejected");
+            var security = new FileSecurity();
+            byte[] digest = SHA256.HashData(content);
+            using var signer = RSA.Create(3072);
+            byte[] pin = ReleaseTrust.KeyId(signer);
+            var (manifest, signature) = ReleaseTrust.SignFixture(signer, 2, digest);
+            using (var storage = DirectoryBoundary.Open(root.FullName))
+            {
+                ReleaseTrust.RecordInitialRelease(storage, manifest, signature, signer, pin, 2, digest);
+                ExpectRejection<IOException>(() =>
+                    ReleaseTrust.RecordInitialRelease(storage, manifest, signature, signer, pin, 2, digest));
+            }
+            string[] directories = [intermediateName, product];
+            using (var storage = DirectoryBoundary.Open(root.FullName))
+            {
+                ExpectRejection<InvalidDataException>(() => ReleaseTrust.OpenRecordedRelease(
+                    storage, root.FullName, directories, signer, new byte[32], 2, digest).Dispose());
+                ExpectRejection<InvalidDataException>(() => ReleaseTrust.OpenRecordedRelease(
+                    storage, root.FullName, directories, signer, pin, 3, digest).Dispose());
+            }
+            ReleaseTrust.VerifiedRelease OpenRelease()
+            {
+                using var storage = DirectoryBoundary.Open(root.FullName);
+                return ReleaseTrust.OpenRecordedRelease(storage, root.FullName, directories, signer, pin, 2, digest);
+            }
+            using (var verified = OpenRelease())
+            {
+                if (verified.Executable.ReadByte() != content[0])
+                    throw new IOException("Verified executable stream was not reset");
+                ExpectRejection<IOException>(() => File.Move(file, file + ".moved"));
+                ExpectRejection<IOException>(() => Directory.Move(intermediate.FullName, intermediate.FullName + ".moved"));
+            }
+            Directory.Move(intermediate.FullName, intermediate.FullName + ".moved");
+            Directory.Move(intermediate.FullName + ".moved", intermediate.FullName);
+            File.WriteAllBytes(extra, content);
+            ExpectRejection<IOException>(() => OpenRelease().Dispose());
+            File.Delete(extra);
+            var other = ReleaseTrust.SignFixture(signer, 2, new byte[32]);
+            ExpectRejection<InvalidDataException>(() => ReleaseTrust.OpenProtectedRelease(
+                root.FullName, directories, other.Payload, other.Signature, signer, pin, 2, digest).Dispose());
+            File.WriteAllBytes(file, [5, 6, 7, 8]);
+            ExpectRejection<IOException>(() => OpenRelease().Dispose());
+            File.WriteAllBytes(file, content);
             security.SetSecurityDescriptorSddlForm("O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;BU)");
             new FileInfo(file).SetAccessControl(security);
-            using (var opened = RelativeDirectory.OpenFile(directory, ReleaseTrust.FileName))
-                if (StorageInspection.InspectDescriptor(HandleSecurity.Read(opened, true)))
-                    throw new IOException("Writable executable accepted");
+            ExpectRejection<UnauthorizedAccessException>(() => OpenRelease().Dispose());
+            File.WriteAllBytes(releaseRecord, [1]);
+            ExpectRejection<InvalidDataException>(() => OpenRelease().Dispose());
         }
-        finally { File.Delete(file); root.Delete(false); }
+        finally
+        {
+            if (Directory.Exists(intermediate.FullName + ".moved"))
+                Directory.Move(intermediate.FullName + ".moved", intermediate.FullName);
+            if (install.Exists)
+            {
+                File.Delete(file);
+                File.Delete(file + ".moved");
+                File.Delete(extra);
+                install.Delete();
+            }
+            if (intermediate.Exists) intermediate.Delete();
+            File.Delete(releaseRecord);
+            root.Delete(false);
+        }
         Console.WriteLine("Protected installation and executable ACL acceptance passed");
+    }
+
+    private static void ExpectRejection<T>(Action action) where T : Exception
+    {
+        try { action(); }
+        catch (T) { return; }
+        throw new InvalidOperationException("Unsafe executable operation succeeded");
     }
 }

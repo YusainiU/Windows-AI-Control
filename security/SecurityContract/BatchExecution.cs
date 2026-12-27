@@ -414,7 +414,16 @@ internal static class BatchExecution
                 return f;
             }
             var store = New();
-            var done = Execute(store, ids, key);
+            var caller = new OperationConsent.Caller(
+                new System.Security.Principal.SecurityIdentifier("S-1-5-21-1-2-3-1001"), 1);
+            var done = OperationConsent.Apply(caller, caller, () => ids.Select(id =>
+            {
+                var target = HelperPlan.Resolve(id);
+                int? before = store.Read(id);
+                string status = before is null ? "Absent" : before == target.Value ? "Matches" : "Differs";
+                return TransactionEngine.Prepare(new(id, status, before), target.Value);
+            }).ToArray(), plan => plan.Count == ids.Length,
+                plan => Execute(store, plan.Select(row => row.PolicyId).ToArray(), key));
             if (done.Status != "Verified" || ids.Any(id => store.Read(id) != 1))
                 throw new Exception("Batch execution failed");
             if (!Recover(store, key, done, done.Anchor).SequenceEqual(new[] { "Restored", "Restored" }) ||

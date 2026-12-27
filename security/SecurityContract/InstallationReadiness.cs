@@ -5,10 +5,47 @@ using System.ComponentModel;
 internal static class InstallationReadiness
 {
     internal sealed record Finding(string Component, string Status);
-    // Screening only. Anchor must be independently established before production use.
+    internal sealed class DirectoryChain : IDisposable
+    {
+        private readonly List<SafeFileHandle> handles = [];
+        internal SafeFileHandle Leaf => handles[^1];
+        internal void Retain(SafeFileHandle handle) => handles.Add(handle);
+
+        public void Dispose()
+        {
+            for (int i = handles.Count - 1; i >= 0; i--) handles[i].Dispose();
+            handles.Clear();
+        }
+    }
+
     internal static Finding Screen(SafeFileHandle anchor, IReadOnlyList<string> names)
     {
-        var retained = new List<SafeFileHandle>();
+        using var chain = new DirectoryChain();
+        return Inspect(anchor, names, chain);
+    }
+
+    // The caller supplies an independently established anchor path.
+    internal static DirectoryChain OpenProtectedChain(string anchorPath, IReadOnlyList<string> names)
+    {
+        var chain = new DirectoryChain();
+        try
+        {
+            var anchor = DirectoryBoundary.Open(anchorPath);
+            chain.Retain(anchor);
+            var finding = Inspect(anchor, names, chain);
+            if (finding.Status != "ScreenedOnly")
+                throw new IOException($"Installation chain rejected at {finding.Component}: {finding.Status}");
+            return chain;
+        }
+        catch
+        {
+            chain.Dispose();
+            throw;
+        }
+    }
+
+    private static Finding Inspect(SafeFileHandle anchor, IReadOnlyList<string> names, DirectoryChain chain)
+    {
         string component = "Anchor";
         try
         {
@@ -20,7 +57,7 @@ internal static class InstallationReadiness
             {
                 component = names[i];
                 var child = RelativeDirectory.Open(parent, component);
-                retained.Add(child);
+                chain.Retain(child);
                 if (BoundaryFixture.InspectDirectory(child).Volume != BoundaryFixture.InspectDirectory(parent).Volume)
                     return new(component, "VolumeMismatch");
                 var descriptor = HandleSecurity.Read(child);
@@ -33,10 +70,6 @@ internal static class InstallationReadiness
         }
         catch (Exception ex) when (ex is IOException or Win32Exception or UnauthorizedAccessException)
         { return new(component, "InspectionFailed"); }
-        finally
-        {
-            for (int i = retained.Count - 1; i >= 0; i--) retained[i].Dispose();
-        }
     }
 
     // Expected digest must originate outside the inspected installation.
@@ -45,10 +78,19 @@ internal static class InstallationReadiness
     {
         if (expected.Length != 32) return false;
         using var handle = RelativeDirectory.OpenFile(parent, name);
-        var identity = BoundaryFixture.Inspect(handle);
         using var stream = new FileStream(handle, FileAccess.Read);
+        return MatchDigest(stream, expected);
+    }
+
+    internal static bool MatchDigest(FileStream stream, byte[] expected)
+    {
+        if (expected.Length != 32) return false;
+        var handle = stream.SafeFileHandle;
+        var identity = BoundaryFixture.Inspect(handle);
         if (stream.Length is < 1 or > 134217728) return false;
+        stream.Position = 0;
         var digest = SHA256.HashData(stream);
+        stream.Position = 0;
         return BoundaryFixture.Inspect(handle) == identity &&
             CryptographicOperations.FixedTimeEquals(digest, expected);
     }
@@ -58,14 +100,30 @@ internal static class InstallationReadiness
         var root = Directory.CreateTempSubdirectory("wac-installation-");
         var file = Path.Combine(root.FullName, "helper.fixture");
         var alias = Path.Combine(root.FullName, "alias.fixture");
+        var spaced = new DirectoryInfo(Path.Combine(root.FullName, "Windows AI Control"));
         byte[] content = [1, 2, 3, 4];
         var expected = SHA256.HashData(content);
         try
         {
             File.WriteAllBytes(file, content);
+            spaced.Create();
             using var anchor = DirectoryBoundary.Open(root.FullName);
+            using (var child = RelativeDirectory.Open(anchor, spaced.Name))
+                BoundaryFixture.InspectDirectory(child);
             if (Screen(anchor, ["Security"]).Status != "UnsafeAcl")
                 throw new Exception("Untrusted installation anchor accepted");
+            try
+            {
+                using var unexpected = OpenProtectedChain(root.FullName, [spaced.Name]);
+                throw new InvalidOperationException("Protected chain accepted an untrusted anchor");
+            }
+            catch (IOException) { }
+            try
+            {
+                using var unexpected = RelativeDirectory.CreateProtectedDirectory(anchor, "unexpected");
+                throw new InvalidOperationException("Provisioning accepted an untrusted parent");
+            }
+            catch (UnauthorizedAccessException) { }
             if (!MatchDigest(anchor, "helper.fixture", expected))
                 throw new Exception("Matching fixture digest rejected");
             content[0] ^= 1;
@@ -79,7 +137,13 @@ internal static class InstallationReadiness
             catch (IOException) { rejected = true; }
             if (!rejected) throw new Exception("Hard-linked executable fixture accepted");
         }
-        finally { File.Delete(alias); File.Delete(file); root.Delete(); }
+        finally
+        {
+            File.Delete(alias);
+            File.Delete(file);
+            if (spaced.Exists) spaced.Delete();
+            root.Delete();
+        }
         Console.WriteLine("Installation screening and executable digest fixture checks passed");
     }
 }

@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Buffers.Binary;
+using System.Security.AccessControl;
 using Microsoft.Win32.SafeHandles;
 
 internal static class RelativeDirectory
@@ -28,16 +30,79 @@ internal static class RelativeDirectory
         uint fileAttributes, uint shareAccess, uint disposition, uint options,
         IntPtr eaBuffer, uint eaLength);
 
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryDirectoryFile(SafeFileHandle directory, IntPtr evt,
+        IntPtr apcRoutine, IntPtr apcContext, out IoStatus status, [Out] byte[] information,
+        uint length, int informationClass, [MarshalAs(UnmanagedType.U1)] bool singleEntry,
+        IntPtr fileName, [MarshalAs(UnmanagedType.U1)] bool restartScan);
+
+    // Enumerate the opened directory itself. The caller serializes access to its enumeration cursor.
+    internal static bool ContainsOnly(SafeFileHandle directory, string expectedName)
+    {
+        const int fileNamesInformation = 12, headerSize = 12;
+        const int noMoreFiles = unchecked((int)0x80000006);
+        var buffer = new byte[4096];
+        bool found = false;
+        // The helper and at most two dot entries, followed by end of enumeration.
+        for (int entry = 0; entry < 4; entry++)
+        {
+            int status = NtQueryDirectoryFile(directory, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+                out var io, buffer, (uint)buffer.Length, fileNamesInformation, true, IntPtr.Zero, entry == 0);
+            if (status == noMoreFiles) return found;
+            long used = io.Information.ToInt64();
+            if (status != 0 || used < headerSize || used > buffer.Length)
+                throw new IOException($"Directory inventory query failed: 0x{status:X8}");
+            int length = BinaryPrimitives.ReadInt32LittleEndian(buffer.AsSpan(8, 4));
+            if (BinaryPrimitives.ReadUInt32LittleEndian(buffer) != 0 ||
+                length < 2 || length > used - headerSize || length % 2 != 0)
+                throw new IOException("Invalid directory inventory response");
+            string name = System.Text.Encoding.Unicode.GetString(buffer, headerSize, length);
+            if (name is "." or "..") continue;
+            if (found || !string.Equals(name, expectedName, StringComparison.Ordinal)) return false;
+            found = true;
+        }
+        return false;
+    }
+
     internal static SafeFileHandle Open(SafeFileHandle parent, string name) => OpenChild(parent, name, true);
     internal static SafeFileHandle OpenFile(SafeFileHandle parent, string name) => OpenChild(parent, name, false);
-    private static SafeFileHandle OpenChild(SafeFileHandle parent, string name, bool directory)
+
+    internal static SafeFileHandle CreateProtectedDirectory(SafeFileHandle parent, string name) =>
+        CreateProtectedChild(parent, name, true, InstallationLocations.StorageSddl);
+
+    internal static SafeFileHandle CreateProtectedFile(SafeFileHandle parent, string name) =>
+        CreateProtectedChild(parent, name, false, "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)");
+
+    private static SafeFileHandle CreateProtectedChild(SafeFileHandle parent, string name, bool directory, string sddl)
+    {
+        if (!StoragePreflight.AncestorDescriptor(HandleSecurity.Read(parent)))
+            throw new UnauthorizedAccessException("Unsafe provisioning parent permissions");
+        var descriptor = new RawSecurityDescriptor(sddl);
+        byte[] security = new byte[descriptor.BinaryLength];
+        descriptor.GetBinaryForm(security, 0);
+        var handle = OpenChild(parent, name, directory, security);
+        try
+        {
+            if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(handle, file: !directory)))
+                throw new UnauthorizedAccessException("Created object has unsafe permissions");
+            return handle;
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+    }
+
+    private static SafeFileHandle OpenChild(SafeFileHandle parent, string name, bool directory, byte[]? security = null)
     {
         if (name.Length is < 1 or > 100 || name is "." or ".." ||
             name.EndsWith('.') || name.EndsWith(' ') ||
-            name.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
+            name.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ' ')))
             throw new IOException("Invalid relative directory name");
         BoundaryFixture.InspectDirectory(parent);
         IntPtr buffer = IntPtr.Zero, descriptor = IntPtr.Zero;
+        GCHandle securityPin = default;
         bool retained = false;
         try
         {
@@ -47,22 +112,28 @@ internal static class RelativeDirectory
                 MaximumLength = (ushort)((name.Length + 1) * 2), Buffer = buffer };
             descriptor = Marshal.AllocHGlobal(Marshal.SizeOf<UnicodeString>());
             Marshal.StructureToPtr(unicode, descriptor, false);
+            if (security is not null) securityPin = GCHandle.Alloc(security, GCHandleType.Pinned);
             var attributes = new ObjectAttributes { Length = Marshal.SizeOf<ObjectAttributes>(),
-                RootDirectory = parent.DangerousGetHandle(), ObjectName = descriptor, Attributes = 0x40 };
-            // FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE;
-            // FILE_OPEN, DIRECTORY_FILE | SYNCHRONOUS_IO_NONALERT | OPEN_REPARSE_POINT.
-            int status = NtCreateFile(out var handle, 0x120081, ref attributes, out _,
-                IntPtr.Zero, 0, directory ? 3u : 1u, 1, directory ? 0x200021u : 0x200060u, IntPtr.Zero, 0);
+                RootDirectory = parent.DangerousGetHandle(), ObjectName = descriptor, Attributes = 0x40,
+                SecurityDescriptor = securityPin.IsAllocated ? securityPin.AddrOfPinnedObject() : IntPtr.Zero };
+            const uint fileOpen = 1, fileCreate = 2, readAccess = 0x120081, writeData = 2;
+            bool create = security is not null;
+            uint access = create && !directory ? readAccess | writeData : readAccess;
+            uint sharing = directory ? 3u : create ? 0u : 1u;
+            int status = NtCreateFile(out var handle, access, ref attributes, out _,
+                IntPtr.Zero, 0, sharing, create ? fileCreate : fileOpen,
+                directory ? 0x200021u : 0x200060u, IntPtr.Zero, 0);
             if (status != 0 || handle.IsInvalid)
             {
                 handle.Dispose();
-                throw new IOException($"Relative open failed: 0x{status:X8}");
+                throw new IOException($"Relative file operation failed: 0x{status:X8}");
             }
             try { if (directory) BoundaryFixture.InspectDirectory(handle); else BoundaryFixture.Inspect(handle); return handle; }
             catch { handle.Dispose(); throw; }
         }
         finally
         {
+            if (securityPin.IsAllocated) securityPin.Free();
             Marshal.FreeHGlobal(descriptor);
             Marshal.FreeHGlobal(buffer);
             if (retained) parent.DangerousRelease();

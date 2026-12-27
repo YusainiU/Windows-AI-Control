@@ -6,4 +6,8 @@
 4. Open Windows AI Control from Start or the desktop. Select AI and privacy scan on Start here.
 5. Review the results. This protected beta does not apply changes through the desktop.
 
-If setup fails, check the installed version before retrying. Setup logs, when the PowerShell installer starts successfully, are in `%LOCALAPPDATA%\Windows-AI-Control-SetupLogs`. Logs may contain local paths; review before sharing. Do not delete existing reports or backups. Fresh installation and uninstall remain pending validation. Actual screenshots will be added after the revised installer is tested.
+If an update is interrupted, close the application and run Setup again from the same Windows account. Setup checks the pending folders first. It restores the previous copy if the new one did not become active and keeps the previous copy when the new one is already installed. If Setup reports conflicting folders, leave them in place and review the log before retrying.
+
+To remove the app, open **Settings → Apps → Installed apps → Windows AI Control → Uninstall**. Close the application before confirming. The removal keeps reports, backups and existing Windows policy settings. If removal is interrupted, run Setup again. It restores access to an unfinished uninstall or tells you where any retired app files were kept.
+
+Setup logs are in `%LOCALAPPDATA%\Windows-AI-Control-SetupLogs` once the installer has started. Logs may contain local paths. Review them before sharing.

@@ -1,11 +1,17 @@
 #Requires -Version 5.1
 param([switch]$UpdateConfirmed)
 $ErrorActionPreference='Stop'
+$identity=[Security.Principal.WindowsIdentity]::GetCurrent()
+try {
+ if([Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){
+  throw 'Close setup and use your normal Windows account.'
+ }
+} finally { $identity.Dispose() }
 $logging=$false
 $log=$null
+$maintenanceLock=$null
 try {
- $principal=New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
- if($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Run setup as your normal Windows user, not as administrator.'}
+ Import-Module (Join-Path $PSScriptRoot '../modules/ConsumerLifecycle.psm1') -Force
  Import-Module (Join-Path $PSScriptRoot '../modules/InstallSafety.psm1') -Force
  Assert-ControlAncestors $env:LOCALAPPDATA
  $logDir=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control-SetupLogs'
@@ -16,8 +22,10 @@ try {
  Start-Transcript -LiteralPath $log -NoClobber|Out-Null
  $logging=$true
  Import-Module (Join-Path $PSScriptRoot '../modules/ConsumerRegistration.psm1') -Force
+ $maintenanceLock=Enter-ControlMaintenance
  Assert-ConsumerRegistration
  $dest=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control-App'
+ Repair-ControlMaintenance $dest -RegistrationPresent:(Test-Path -LiteralPath (Get-ConsumerRegistration).Key)
  if(Test-Path -LiteralPath $dest){
   Add-Type -AssemblyName System.Windows.Forms
   if(!$UpdateConfirmed -and [Windows.Forms.MessageBox]::Show('Close Windows AI Control and disable scheduled monitoring before updating. Continue?','Update Windows AI Control','YesNo','Question') -ne 'Yes'){Write-Host 'Update declined; no application changes made.';exit 2}
@@ -43,5 +51,6 @@ try {
  [void][Windows.Forms.MessageBox]::Show("Setup failed: $($_.Exception.Message)`nLog: $log`nCheck the installed version before retrying.",'Windows AI Control setup')
  exit 1
 } finally {
- if($logging){Stop-Transcript|Out-Null}
+ try { if($logging){Stop-Transcript|Out-Null} }
+ finally { if($maintenanceLock){Exit-ControlMaintenance $maintenanceLock} }
 }

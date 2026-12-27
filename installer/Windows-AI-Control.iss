@@ -35,6 +35,8 @@ Source: "..\tests\*"; DestDir: "{tmp}\wac\tests"; Flags: recursesubdirs createal
 Source: "..\docs\*"; DestDir: "{tmp}\wac\docs"; Flags: recursesubdirs createallsubdirs deleteafterinstall
 Source: "..\native-preview\*"; DestDir: "{tmp}\wac\native-preview"; Flags: recursesubdirs createallsubdirs deleteafterinstall
 [Code]
+var UpdateConfirmed: Boolean;
+
 function InitializeSetup(): Boolean;
 begin
   Result := False;
@@ -52,18 +54,31 @@ end;
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if (CurPageID = wpReady) and DirExists(ExpandConstant('{localappdata}\Windows-AI-Control-App')) then begin
-    Result := MsgBox('Close Windows AI Control and disable scheduled monitoring before updating. Continue?', mbConfirmation, MB_YESNO) = IDYES;
-    if not Result then Log('Update declined before installation.');
+  if CurPageID = wpReady then begin
+    UpdateConfirmed := False;
+    if DirExists(ExpandConstant('{localappdata}\Windows-AI-Control-App')) or
+      DirExists(ExpandConstant('{localappdata}\Windows-AI-Control-App.update-pending')) then begin
+      UpdateConfirmed := MsgBox('Close Windows AI Control and disable scheduled monitoring before updating. Continue?', mbConfirmation, MB_YESNO) = IDYES;
+      Result := UpdateConfirmed;
+      if not Result then Log('Update declined before installation.');
+    end;
   end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
-var ResultCode: Integer;
+var
+  ResultCode: Integer;
+  Arguments: String;
 begin
   if CurStep = ssPostInstall then begin
-    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -STA -File "' + ExpandConstant('{tmp}\wac\scripts\Install-Consumer.ps1') + '" -UpdateConfirmed', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Arguments := '-NoProfile -STA -File "' + ExpandConstant('{tmp}\wac\scripts\Install-Consumer.ps1') + '"';
+    if UpdateConfirmed then Arguments := Arguments + ' -UpdateConfirmed';
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Arguments, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       RaiseException('Could not start installation.');
+    if ResultCode = 2 then begin
+      Log('Update declined in the application installer.');
+      exit;
+    end;
     if ResultCode <> 0 then
       RaiseException('Installation did not complete. Review the Windows AI Control setup log in your local AppData folder and check the installed version.');
   end;

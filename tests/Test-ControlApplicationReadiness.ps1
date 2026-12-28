@@ -21,4 +21,13 @@ $result.Status='RolledBack'
 $rejected=$false
 try { $null=ConvertTo-ControlNativeResult $result } catch { $rejected=$true }
 if(!$rejected){throw 'GUI result accepted an unfinished rollback as successful'}
+$result='{"Schema":1,"Action":"RecoveryStatus","Status":"RollbackAvailable","TransactionId":"8d46b66a-7fb9-4a2c-8acb-947391eec8fa","Rows":[{"PolicyId":"PaintCreator","Status":"Applied"}]}' | ConvertFrom-Json
+$view=ConvertTo-ControlNativeResult $result
+if($view.TransactionId -cne $result.TransactionId -or $view.Title -ne 'Policy recovery status'){
+ throw 'The current transaction was not surfaced for recovery'
+}
+$result.TransactionId=$null
+$rejected=$false
+try { $null=ConvertTo-ControlNativeResult $result } catch { $rejected=$true }
+if(!$rejected){throw 'Recovery status without a transaction ID was accepted'}
 Write-Host 'Native operation result presentation checks passed'

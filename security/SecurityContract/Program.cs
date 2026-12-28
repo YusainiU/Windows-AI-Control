@@ -8,6 +8,19 @@ internal static class SecurityContract
 
     internal static string[] ParsePreview(byte[] input) => ParsePolicyRequest(input, "Preview");
 
+    internal static void ParseRecoveryStatus(byte[] input)
+    {
+        if (input.Length is 0 or > 8192) throw new FormatException("Request size");
+        using var doc = JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth = 2 });
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 2 ||
+            !root.TryGetProperty("Schema", out var schema) || schema.ValueKind != JsonValueKind.Number ||
+            !schema.TryGetInt32(out int version) || version != 1 ||
+            !root.TryGetProperty("Action", out var action) || action.ValueKind != JsonValueKind.String ||
+            action.GetString() != "RecoveryStatus")
+            throw new FormatException("Invalid recovery status request");
+    }
+
     internal static Guid ParseRollback(byte[] input)
     {
         if (input.Length is 0 or > 8192) throw new FormatException("Request size");
@@ -88,6 +101,7 @@ internal static class Program
         if (args.Length == 3 && args[0] == "--preview-pipe-fixture") return OperationPipe.PreviewFixture(args[1], args[2]);
         if (args.Length == 2 && args[0] == "--restart-writer-fixture") return BatchExecution.RestartWriter(args[1]);
         if (args.Length == 2 && args[0] == "--protected-read-fixture") return BatchExecution.ProtectedReadChild(args[1]);
+        if (args.Length == 2 && args[0] == "--protected-rollback-fixture") return BatchExecution.ProtectedRollbackChild(args[1]);
         if (args.Length == 3 && args[0] == "--signed-install-fixture") return ReleaseTrust.SignedInstallationFixture(args[1], args[2]);
         if (args.Length == 3 && args[0] == "--fixture-post-replace") return PersistenceFixture.Child(args[1], args[2], true, true);
         if (args.Length == 3 && args[0] == "--fixture-interrupt") return PersistenceFixture.Child(args[1], args[2], true);
@@ -105,6 +119,18 @@ internal static class Program
         Reject("""{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI","NotepadAI"]}""");
         Reject("""{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"],"Path":"HKLM"}""");
         Reject("""[{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}]""");
+        SecurityContract.ParseRecoveryStatus("""{"Schema":1,"Action":"RecoveryStatus"}"""u8.ToArray());
+        foreach (string invalid in new[]
+        {
+            """{"Schema":1,"Action":"RecoveryStatus","TransactionId":"e63f8868-c8af-4c47-9537-372769ef4542"}""",
+            """{"Schema":1,"Schema":1,"Action":"RecoveryStatus"}""",
+            """{"Schema":1,"Action":"Rollback"}"""
+        })
+        {
+            try { SecurityContract.ParseRecoveryStatus(System.Text.Encoding.UTF8.GetBytes(invalid)); }
+            catch (FormatException) { continue; }
+            throw new Exception("Unexpected recovery status request accepted");
+        }
         var key = RandomNumberGenerator.GetBytes(32);
         try
         {

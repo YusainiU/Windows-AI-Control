@@ -3,19 +3,36 @@ function ConvertTo-ControlNativeResult {
  if($Result.Schema -ne 1 -or @($Result.Rows).Count -gt 4){throw 'Invalid native operation result.'}
 
  $preview=$Result.Status -ceq 'PreviewOnly'
+ $transactionId=$null
  if($preview){
   if($Result.WriteAllowed -isnot [bool] -or $Result.WriteAllowed){throw 'Invalid preview result.'}
   $title='Native transaction preview'
   $summary='No Windows settings changed.'
   $allowed=@('NoChange','WouldSet','WouldCreate','Blocked')
  }else{
-  if($Result.Action -cnotin @('Apply','Rollback')){throw 'Unknown native operation.'}
+  if($Result.Action -cnotin @('Apply','Rollback','RecoveryStatus')){throw 'Unknown native operation.'}
+  if($null -ne $Result.TransactionId){
+   $parsed=[guid]::Empty
+   if($Result.TransactionId -isnot [string] -or ![guid]::TryParseExact($Result.TransactionId,'D',[ref]$parsed) -or $parsed -eq [guid]::Empty){
+    throw 'Invalid native transaction ID.'
+   }
+   $transactionId=$parsed.ToString('D')
+  }
   if(($Result.Status -ceq 'Applied' -and $Result.Action -cne 'Apply') -or
-     ($Result.Status -ceq 'RolledBack' -and $Result.Action -cne 'Rollback')){throw 'Inconsistent native operation result.'}
-  $title=if($Result.Action -ceq 'Apply'){'Apply policy changes'}else{'Roll back policy changes'}
+     ($Result.Status -ceq 'RolledBack' -and $Result.Action -cne 'Rollback') -or
+     ($Result.Status -ceq 'RollbackAvailable' -and $Result.Action -cne 'RecoveryStatus')){throw 'Inconsistent native operation result.'}
+  if($Result.Action -ceq 'RecoveryStatus' -and $Result.Status -cin @('RollbackAvailable','Conflict','RecoveryRequired') -and !$transactionId){
+   throw 'The recovery status is missing its transaction ID.'
+  }
+  $title=switch -CaseSensitive ($Result.Action){
+   'Apply' {'Apply policy changes'}
+   'Rollback' {'Roll back policy changes'}
+   'RecoveryStatus' {'Policy recovery status'}
+  }
   $summary=switch -CaseSensitive ($Result.Status){
    'Applied' {'The helper verified the registry values after applying the changes.'}
    'RolledBack' {'The helper verified the restored registry values.'}
+   'RollbackAvailable' {'The current protected transaction has policy changes available for rollback.'}
    'NoChange' {'There were no registry changes to make.'}
    'Cancelled' {'The operation was cancelled.'}
    'Blocked' {'A security or recovery prerequisite blocked the operation.'}
@@ -54,7 +71,7 @@ function ConvertTo-ControlNativeResult {
     ($Result.Status -ceq 'RolledBack' -and (!$rows.Count -or @($rows|Where-Object Status -cnotin @('Restored','NoChange','NotAttempted')).Count))){
   throw 'A success result contains an unfinished policy.'
  }
- [pscustomobject]@{Title=$title;Summary=$summary;Rows=$rows}
+ [pscustomobject]@{Title=$title;Summary=$summary;Rows=$rows;TransactionId=$transactionId}
 }
 
 Export-ModuleMember -Function ConvertTo-ControlNativeResult

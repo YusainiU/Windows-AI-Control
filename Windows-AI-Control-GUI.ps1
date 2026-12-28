@@ -464,7 +464,9 @@ function Show-NativeOperationResult($result){
  $script:resultHtml=$null
  $window.FindName('OpenResult').IsEnabled=$false
  $window.FindName('ResultTitle').Text=$view.Title
- $window.FindName('ResultSummary').Text=$view.Summary
+ $window.FindName('ResultSummary').Text=if($view.TransactionId){
+  "$($view.Summary)`nTransaction $($view.TransactionId)"
+ }else{$view.Summary}
  $window.FindName('ResultWarnings').Text='Registry configuration is not proof of enforcement.'
  $window.FindName('ResultPolicies').ItemsSource=$rows
  $window.FindName('Components').ItemsSource=$null

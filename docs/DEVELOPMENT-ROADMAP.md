@@ -9,7 +9,7 @@ SignPath Foundation is the first production signing candidate. Confirm eligibili
 
 For a future owner-authorized SignPath inquiry, provide the public repository, actual release listing, supported installer format, exact-commit workflow and unsigned review status. Confirm signer approval roles, contributor MFA, installer provenance, and product metadata requirements before applying. Availability of the application form does not establish project eligibility. [SignPath application](https://signpath.org/apply.html) · [Foundation terms](https://signpath.org/terms)
 
-Prepare an interim consumer beta for owner review with offline audit, preview, reports and manual policy guidance in an unelevated setup. Production helper deployment, Apply and Rollback stay gated. Publication requires separate owner approval.
+The interim beta.3 offers offline audit, preview, reports and manual policy guidance in an unelevated setup. On 28 December 2026, the owner reported **15/15 checks passed** for the beta.2-to-beta.3 upgrade on their primary Windows PC, including reports and backups, Office sign-in and normal Windows use. The exact unsigned installer from `8b45f7144310686849f284aeefca028de719f066` is ready for final owner review. Fresh install, cancellation, uninstall, destructive recovery, production signing and effective policy enforcement remain separate acceptance items. Production helper deployment, Apply and Rollback stay gated. Publication requires owner approval. [Beta.3 release notes](release-notes-v0.1.0-beta.3.md)
 
 ## Consumer threat model
 

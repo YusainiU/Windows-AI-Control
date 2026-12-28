@@ -34,10 +34,26 @@ internal static class BatchExecution
             "Prepared" => "NotAttempted",
             "IntentRecorded" or "RollbackIntent" => "RecoveryRequired",
             "RollbackConflict" => "Conflict",
-            "Verified" when action == "Apply" => "Applied",
+            "Verified" when action is "Apply" or "RecoveryStatus" => "Applied",
             "Verified" => "RecoveryRequired",
             _ => row.Phase
         })).ToArray());
+    }
+
+    private static OperationResult DescribeRecovery(IStore store, byte[] key, Result result, OperationConsent.Caller caller)
+    {
+        const string action = "RecoveryStatus";
+        RequireExecutionMode(store, key, result, result.Anchor);
+        var (rows, owner, _) = ReadRecoveryRecord(key, result, result.Anchor);
+        if (owner != caller.Sid.Value)
+            throw new UnauthorizedAccessException("The protected transaction belongs to another user");
+        if (rows.Any(row => row.Phase is "IntentRecorded" or "RollbackIntent"))
+            return DescribeResult(action, "RecoveryRequired", key, result);
+        if (rows.Any(row => row.Phase == "RollbackConflict"))
+            return DescribeResult(action, "Conflict", key, result);
+        if (rows.Any(row => row.Phase == "Verified"))
+            return DescribeResult(action, "RollbackAvailable", key, result);
+        return new(action, "NoChange", null, []);
     }
 
 #if !CONSUMER_PREVIEW
@@ -53,7 +69,7 @@ internal static class BatchExecution
     internal static async Task RunInstalledOperationAsync(Guid invocation, uint callerPid, string action,
         RSA manifestKey, byte[] manifestPin, long releaseSequence, byte[] releaseDigest, PublisherTrust.Pin publisher)
     {
-        if (action is not ("Apply" or "Rollback")) throw new ArgumentException("Unknown operation");
+        if (action is not ("Apply" or "Rollback" or "RecoveryStatus")) throw new ArgumentException("Unknown operation");
         using var storage = InstallationLocations.OpenTransactionStorage();
         using var approval = ReleaseTrust.OpenInstalledRelease(storage.Leaf, manifestKey, manifestPin,
             releaseSequence, releaseDigest, publisher);
@@ -61,7 +77,7 @@ internal static class BatchExecution
         ProtectedInstallation.BindProcessImage(process.SafeHandle, approval.Executable.SafeFileHandle);
         using var channel = OperationPipe.Listen(invocation, callerPid);
         OperationResult reply;
-        bool durableIntent = false;
+        Result? lastCommitted = null;
         byte[] key = [];
         try
         {
@@ -69,28 +85,38 @@ internal static class BatchExecution
             using var machine = Microsoft.Win32.RegistryKey.OpenBaseKey(
                 Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64);
             var store = new MachinePolicyStore(new PolicyRegistryStore(machine));
-            Result Load()
+            Result Load(CheckpointTrust.Anchor current)
             {
-                var current = ProtectedStorage.ReadLocalCurrent(storage.Leaf, key);
                 var (journal, checkpoint) = ProtectedStorage.ReadCheckpoint(storage.Leaf, key, current);
                 return new Result("RecoveryRequired", journal, checkpoint, current);
             }
+            Result LoadCurrent() => Load(ProtectedStorage.ReadLocalCurrent(storage.Leaf, key));
             void Commit(Result record)
             {
                 ProtectedStorage.AdvanceLocalCurrent(storage.Leaf, key, record.Anchor, record.Journal, record.Checkpoint);
-                durableIntent = true;
+                lastCommitted = record;
             }
             var consent = new OperationConsent();
-            if (action == "Apply")
+            if (action == "RecoveryStatus")
             {
-                reply = await consent.ApplyInteractiveAsync(channel, storage.Leaf, (transaction, owner, plan, point) =>
+                var (caller, _, payload) = await channel.ReceiveAsync().ConfigureAwait(false);
+                SecurityContract.ParseRecoveryStatus(payload);
+                using var transactionLock = ProtectedStorage.AcquireTransactionLock(storage.Leaf);
+                channel.RequireAuthorizedClient();
+                var current = ProtectedStorage.ReadLocalCurrent(storage.Leaf, key);
+                reply = current.Transaction == Guid.Empty ? new(action, "NoChange", null, []) :
+                    DescribeRecovery(store, key, Load(current), caller);
+            }
+            else if (action == "Apply")
+            {
+                reply = await consent.ApplyInteractiveAsync(channel, storage.Leaf,
+                    () => ProtectedStorage.SequenceForNewTransaction(storage.Leaf, key), (transaction, owner, plan, point, sequence) =>
                 {
                     if (plan.All(row => row.Status == "NoChange"))
                         return new OperationResult(action, "NoChange", null,
                             plan.Select(row => new Outcome(row.PolicyId, "NoChange")).ToArray());
                     RestorePointPrerequisite.Validate(point ??
                         throw new InvalidOperationException("Apply requires a verified restore point"), transaction);
-                    long sequence = ProtectedStorage.SequenceForNewTransaction(storage.Leaf, key);
                     var result = ExecuteApproved(store, plan, key, persist: Commit, ownerSid: owner.Sid.Value,
                         previousSequence: sequence, transaction: transaction, point: point);
                     string status = result.Status == "Verified" ? "Applied" : result.Status;
@@ -100,22 +126,23 @@ internal static class BatchExecution
             else
             {
                 reply = await consent.RollbackInteractiveAsync(channel, storage.Leaf,
-                    transaction => ReadRollbackPlan(store, key, Load(), transaction), plan =>
+                    transaction => ReadRollbackPlan(store, key, LoadCurrent(), transaction), plan =>
                     {
-                        var current = Load();
+                        var current = LoadCurrent();
                         var decisions = Recover(store, key, current, current.Anchor, Commit, plan);
                         string status = decisions.Contains("RecoveryRequired") ? "RecoveryRequired" :
                             decisions.Contains("Conflict") ? "Conflict" : decisions.Length == 0 ? "NoChange" : "RolledBack";
-                        return DescribeResult(action, status, key, Load());
+                        return DescribeResult(action, status, key, LoadCurrent());
                     }).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (!durableIntent) { reply = new(action, "Cancelled", null, []); }
+        catch (OperationConsent.DeclinedException) { reply = new(action, "Cancelled", null, []); }
         catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or FormatException or JsonException or
             UnauthorizedAccessException or CryptographicException or System.Management.ManagementException or
             System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException)
         {
-            reply = new(action, durableIntent ? "RecoveryRequired" : "Blocked", null, []);
+            reply = lastCommitted is null ? new(action, "Blocked", null, []) :
+                DescribeResult(action, "RecoveryRequired", key, lastCommitted);
         }
         finally { CryptographicOperations.ZeroMemory(key); }
         await channel.ReplyAsync(JsonSerializer.SerializeToUtf8Bytes(new
@@ -420,14 +447,51 @@ internal static class BatchExecution
     }
     private static int RunProtectedReader(string token)
     {
-        var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException()) { UseShellExecute = false };
-        if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SecurityContract.dll"));
-        info.ArgumentList.Add("--protected-read-fixture");
-        info.ArgumentList.Add(token);
+        var info = FixtureStartInfo("--protected-read-fixture", token);
         using var process = System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException();
         if (!process.WaitForExit(30000)) { process.Kill(true); process.WaitForExit(); throw new TimeoutException(); }
         return process.ExitCode;
+    }
+
+    internal static int ProtectedRollbackChild(string token)
+    {
+        if (!Guid.TryParseExact(token, "N", out var id) || id == Guid.Empty) return 2;
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        if (!new System.Security.Principal.WindowsPrincipal(identity)
+            .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)) return 3;
+        using var handle = DirectoryBoundary.Open(Path.Combine(Path.GetTempPath(), "wac-protected-batch-" + token));
+        using var store = new RegistryFixture(id, reopen: true);
+        var key = ProtectedStorage.LoadTransactionKey(handle);
+        try
+        {
+            Result Load()
+            {
+                var anchor = ProtectedStorage.ReadLocalCurrent(handle, key);
+                var (journal, checkpoint) = ProtectedStorage.ReadCheckpoint(handle, key, anchor);
+                return new("RecoveryRequired", journal, checkpoint, anchor);
+            }
+            // Simulated consent is limited to this HKCU fixture and its authenticated simulation journal.
+            var caller = new OperationConsent.Caller(identity.User!, 1, 10);
+            return new OperationConsent().Rollback(caller, caller, Load().Anchor.Transaction,
+                transaction => ReadRollbackPlan(store, key, Load(), transaction), _ => true,
+                () => ProtectedStorage.AcquireTransactionLock(handle), plan =>
+                {
+                    var current = Load();
+                    Recover(store, key, current, current.Anchor, record =>
+                    {
+                        if (record.Status == "Restored" && store.Read("NotepadAI") == 0)
+                        {
+                            Console.WriteLine(RestartIntentCommitted);
+                            Console.Out.Flush();
+                            Thread.Sleep(TimeSpan.FromSeconds(45));
+                            throw new TimeoutException("Protected rollback fixture was not terminated");
+                        }
+                        ProtectedStorage.AdvanceLocalCurrent(handle, key, record.Anchor, record.Journal, record.Checkpoint);
+                    }, plan);
+                    return 4;
+                });
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
     }
     internal static void ProtectedRecoverySelfTest()
     {
@@ -447,12 +511,11 @@ internal static class BatchExecution
             RelativeDirectory.CreateProtectedFile(handle, ProtectedStorage.TransactionLockFile).Dispose();
             ProtectedStorage.ProvisionTransactionRecords(handle);
             key = ProtectedStorage.LoadTransactionKey(handle);
-            using var store = new RegistryFixture();
+            using var store = new RegistryFixture(Guid.ParseExact(token, "N"));
             store.RejectNonDword("NotepadAI");
             string[] ids = ["NotepadAI", "PaintCreator"];
             store.Write(ids[0], 0);
-            var caller = new OperationConsent.Caller(
-                new System.Security.Principal.SecurityIdentifier("S-1-5-21-1-2-3-1001"), 1, 10);
+            var caller = new OperationConsent.Caller(identity.User!, 1, 10);
             Result? first = null;
             void Commit(Result record)
             {
@@ -508,10 +571,16 @@ internal static class BatchExecution
                 catch (T) { return; }
                 throw new Exception($"Expected rollback rejection {typeof(T).Name}");
             }
-            Reject<UnauthorizedAccessException>(() => RunRollback(caller with
+            var otherUser = caller with
             {
                 Sid = new System.Security.Principal.SecurityIdentifier("S-1-5-21-1-2-3-1002")
-            }, transaction, _ => throw new Exception("Wrong owner reached confirmation"), Commit));
+            };
+            Reject<UnauthorizedAccessException>(() => RunRollback(otherUser, transaction,
+                _ => throw new Exception("Wrong owner reached confirmation"), Commit));
+            Reject<UnauthorizedAccessException>(() => DescribeRecovery(store, key, Load(), otherUser));
+            var recoveryStatus = DescribeRecovery(store, key, Load(), caller);
+            if (recoveryStatus.Status != "RecoveryRequired" || recoveryStatus.TransactionId != transaction)
+                throw new Exception("The current incomplete transaction could not be recovered by its owner");
             Reject<InvalidDataException>(() => RunRollback(caller, Guid.NewGuid(),
                 _ => throw new Exception("Unknown transaction reached confirmation"), Commit));
             Reject<OperationCanceledException>(() => RunRollback(caller, transaction, _ => false, Commit));
@@ -524,24 +593,16 @@ internal static class BatchExecution
             if (store.Read(ids[0]) != 3) throw new Exception("Conflicting value was overwritten");
             store.Write(ids[0], 1);
 
-            bool interrupted = false;
-            try
-            {
-                RunRollback(caller, transaction, _ => true, record =>
-                {
-                    if (record.Status == "Restored" && store.Read(ids[0]) == 0)
-                        throw new OperationCanceledException("Fixture interruption after restoring the registry value");
-                    Commit(record);
-                });
-            }
-            catch (OperationCanceledException) { interrupted = true; }
-            if (!interrupted || store.Read(ids[0]) != 0 || store.Read(ids[1]) is not null)
+            TerminateFixtureAtIntent("--protected-rollback-fixture", token);
+            if (store.Read(ids[0]) != 0 || store.Read(ids[1]) is not null)
                 throw new Exception("Rollback interruption was not exercised");
             if (!RunRollback(caller, transaction, _ => true, Commit).SequenceEqual(new[] { "OriginalObserved" }))
                 throw new Exception("Protected rollback did not resume from persisted intent");
             var completed = Load();
             if (DescribeResult("Rollback", "RolledBack", key, completed).Rows.Any(row => row.Status != "Restored"))
                 throw new Exception("Completed rollback did not report persisted policy results");
+            if (DescribeRecovery(store, key, completed, caller).TransactionId is not null)
+                throw new Exception("A completed rollback was still offered for recovery");
             store.Write(ids[0], 2);
             if (RunRollback(caller, transaction, _ => throw new Exception("Completed rollback requested consent"), Commit).Length != 0 ||
                 store.Read(ids[0]) != 2)
@@ -566,7 +627,7 @@ internal static class BatchExecution
             foreach (FileInfo file in root.EnumerateFiles()) file.Delete();
             root.Delete(false);
         }
-        Console.WriteLine("Protected current checkpoint and resumable registry rollback integration passed");
+        Console.WriteLine("Protected registry rollback resumed after abrupt worker termination");
     }
     internal static void PersistentRegistrySelfTest()
     {
@@ -643,6 +704,37 @@ internal static class BatchExecution
         }
         finally { CryptographicOperations.ZeroMemory(key); }
     }
+    private static System.Diagnostics.ProcessStartInfo FixtureStartInfo(string mode, string token)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException())
+        { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SecurityContract.dll"));
+        info.ArgumentList.Add(mode);
+        info.ArgumentList.Add(token);
+        return info;
+    }
+
+    private static void TerminateFixtureAtIntent(string mode, string token)
+    {
+        var info = FixtureStartInfo(mode, token);
+        info.RedirectStandardOutput = true;
+        using var process = System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException();
+        try
+        {
+            var response = process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30))
+                .GetAwaiter().GetResult();
+            if (response != RestartIntentCommitted || process.HasExited)
+                throw new IOException("Fixture worker did not reach its committed intent");
+            process.Kill();
+            if (!process.WaitForExit(5000)) throw new TimeoutException("Fixture worker did not terminate");
+        }
+        finally
+        {
+            if (!process.HasExited) { process.Kill(); process.WaitForExit(); }
+        }
+    }
+
     internal static void RestartSelfTest()
     {
         var id = Guid.NewGuid();
@@ -654,28 +746,7 @@ internal static class BatchExecution
         {
             using var store = new RegistryFixture(id);
             store.Write("NotepadAI", 0);
-            var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException())
-            { UseShellExecute = false, RedirectStandardOutput = true };
-            if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-                info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SecurityContract.dll"));
-            info.ArgumentList.Add("--restart-writer-fixture");
-            info.ArgumentList.Add(token);
-            using (var process = System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException())
-            {
-                try
-                {
-                    var response = process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30))
-                        .GetAwaiter().GetResult();
-                    if (response != RestartIntentCommitted || process.HasExited)
-                        throw new IOException("Fixture writer did not reach its committed intent");
-                    process.Kill();
-                    if (!process.WaitForExit(5000)) throw new TimeoutException("Fixture writer did not terminate");
-                }
-                finally
-                {
-                    if (!process.HasExited) { process.Kill(); process.WaitForExit(); }
-                }
-            }
+            TerminateFixtureAtIntent("--restart-writer-fixture", token);
             if (store.Read("NotepadAI") != 1 || store.Read("PaintCreator") is not null)
                 throw new Exception("Unexpected interrupted registry state");
             byte[] key = ProtectedData.Unprotect(File.ReadAllBytes(Path.Combine(root, "key")), null, DataProtectionScope.CurrentUser);

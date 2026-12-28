@@ -2,6 +2,8 @@
 
 This checklist is for the unsigned, unpublished Windows AI Control **0.1.0-beta.3** review installer. Leave Windows security controls enabled. If Windows warns about or blocks Setup, stop and record the message.
 
+On 28 December 2026, the owner reported **15/15 checks passed** for the beta.2-to-beta.3 upgrade. Sections 1 and 2 preserve the original procedure. The [testing status](TESTING-STATUS.md) records the reported results. Section 3 remains pending.
+
 ## 1. Verified preparation for the owner-operated upgrade
 
 The existing installation is **0.1.0-beta.2** at `C:\Users\ASUS\AppData\Local\Windows-AI-Control-App`. Its ownership marker, installed version file, and current-user Installed apps registration agree. No app monitoring task was found. The data folder is `%LOCALAPPDATA%\Windows-AI-Control`. A separate copy of its 147 files, including 138 report files and three registry backup records, was verified file by file in the `beta3-pre-upgrade-data-20261228-124956` folder under `Windows-AI-Control-Releases` in Documents.

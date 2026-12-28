@@ -11,6 +11,7 @@ internal sealed class OperationConsent
     internal sealed record RollbackRow(string PolicyId, int? Current, int? Original, string Status);
     internal sealed record RollbackPlan(Guid Transaction, long Sequence, string Digest, string OwnerSid,
         IReadOnlyList<RollbackRow> Rows, RestorePointPrerequisite.Point? RecoveryPoint = null);
+    internal sealed class DeclinedException(string message) : OperationCanceledException(message);
     private int used;
 
     [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
@@ -19,7 +20,8 @@ internal sealed class OperationConsent
 
 #if !CONSUMER_PREVIEW
     internal async Task<TResult> ApplyInteractiveAsync<TResult>(OperationPipe channel, SafeFileHandle storage,
-        Func<Guid, Caller, IReadOnlyList<TransactionEngine.Row>, RestorePointPrerequisite.Point?, TResult> execute)
+        Func<long> sequenceForNewTransaction,
+        Func<Guid, Caller, IReadOnlyList<TransactionEngine.Row>, RestorePointPrerequisite.Point?, long, TResult> execute)
     {
         var (initiator, peer, payload) = await channel.ReceiveAsync().ConfigureAwait(false);
         RequireInteractiveInitiator(initiator);
@@ -41,13 +43,14 @@ internal sealed class OperationConsent
                 RequireInteractiveInitiator(initiator);
                 channel.RequireAuthorizedClient();
                 var transaction = Guid.NewGuid();
-                var point = plan.Any(row => row.Status != "NoChange")
-                    ? RestorePointPrerequisite.CreateAndVerify(transaction) : null;
+                bool hasChanges = plan.Any(row => row.Status != "NoChange");
+                long sequence = hasChanges ? sequenceForNewTransaction() : 0;
+                var point = hasChanges ? RestorePointPrerequisite.CreateAndVerify(transaction) : null;
                 RequireInteractiveInitiator(initiator);
                 channel.RequireAuthorizedClient();
                 if (!plan.SequenceEqual(ReadPlan()))
                     throw new InvalidOperationException("The operation plan changed while checking recovery prerequisites");
-                return execute(transaction, initiator, plan, point);
+                return execute(transaction, initiator, plan, point, sequence);
             });
     }
 
@@ -139,7 +142,7 @@ internal sealed class OperationConsent
         }
         var approved = proposed with { Rows = Array.AsReadOnly(proposed.Rows.ToArray()) };
         if (approved.Rows.Count != 0 && !confirm(approved))
-            throw new OperationCanceledException("The user cancelled rollback");
+            throw new DeclinedException("The user cancelled rollback");
         using var transactionLock = acquireTransactionLock();
         var current = readPlan(transaction);
         if (current with { Rows = approved.Rows } != approved || !current.Rows.SequenceEqual(approved.Rows))
@@ -185,7 +188,7 @@ internal sealed class OperationConsent
         // to what is executed, including observations of the current values.
         var approved = Array.AsReadOnly((TransactionEngine.Row[])proposed.Clone());
         if (!confirm(approved))
-            throw new OperationCanceledException("The user cancelled the operation");
+            throw new DeclinedException("The user cancelled the operation");
         using var transactionLock = acquireTransactionLock();
         if (!approved.SequenceEqual(readPlan()))
             throw new InvalidOperationException("The operation plan changed during confirmation");

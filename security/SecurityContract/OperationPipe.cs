@@ -49,6 +49,18 @@ internal sealed class OperationPipe : IDisposable
     [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
     private static extern uint GetProcessId(SafeProcessHandle process);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessBasicInformation
+    {
+        internal IntPtr ExitStatus, Peb, Affinity, BasePriority;
+        internal UIntPtr ProcessId, ParentProcessId;
+    }
+
+    [DllImport("ntdll.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int NtQueryInformationProcess(SafeProcessHandle process, int informationClass,
+        out ProcessBasicInformation information, uint length, out uint returned);
+
     private static string Name(Guid invocation) => invocation == Guid.Empty
         ? throw new ArgumentException("Invocation identifier is missing")
         : $"WindowsAIControl-{invocation:N}";
@@ -170,8 +182,16 @@ internal sealed class OperationPipe : IDisposable
         return ExchangeAsync(invocation, launchedHelper, request, cancellation);
     }
 
-    private static async Task<byte[]> ExchangeAsync(Guid invocation, SafeProcessHandle launchedHelper,
+    internal static Task<byte[]> ExchangeThroughBootstrapAsync(Guid invocation, SafeProcessHandle bootstrap,
+        ReleaseTrust.VerifiedRelease verifiedBootstrap, ReleaseTrust.VerifiedRelease verifiedWorker,
         ReadOnlyMemory<byte> request, CancellationToken cancellation)
+    {
+        ProtectedInstallation.BindProcessImage(bootstrap, verifiedBootstrap.Executable.SafeFileHandle);
+        return ExchangeAsync(invocation, bootstrap, request, cancellation, verifiedWorker);
+    }
+
+    private static async Task<byte[]> ExchangeAsync(Guid invocation, SafeProcessHandle launchedHelper,
+        ReadOnlyMemory<byte> request, CancellationToken cancellation, ReleaseTrust.VerifiedRelease? worker = null)
     {
         CheckMessageSize(request.Length);
         using var client = new NamedPipeClientStream(".", Name(invocation), PipeDirection.InOut,
@@ -185,7 +205,10 @@ internal sealed class OperationPipe : IDisposable
             using var connect = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             connect.CancelAfter(ConnectTimeout);
             await client.ConnectAsync(connect.Token).ConfigureAwait(false);
-            if (!GetNamedPipeServerProcessId(client.SafePipeHandle, out uint observedPid) || observedPid != expectedPid)
+            if (!GetNamedPipeServerProcessId(client.SafePipeHandle, out uint observedPid))
+                throw new UnauthorizedAccessException("The operation pipe server is not the launched helper");
+            using var child = worker is null ? null : VerifyWorker(launchedHelper, expectedPid, observedPid, worker);
+            if (child is null && observedPid != expectedPid)
                 throw new UnauthorizedAccessException("The operation pipe server is not the launched helper");
             client.ReadMode = PipeTransmissionMode.Message;
             await client.WriteAsync(request, connect.Token).ConfigureAwait(false);
@@ -194,6 +217,26 @@ internal sealed class OperationPipe : IDisposable
             return await ReadMessageAsync(client, reply.Token).ConfigureAwait(false);
         }
         finally { if (retained) launchedHelper.DangerousRelease(); }
+    }
+
+    private static SafeProcessHandle VerifyWorker(SafeProcessHandle bootstrap, uint bootstrapPid, uint serverPid,
+        ReleaseTrust.VerifiedRelease worker)
+    {
+        var child = WindowsCaller.OpenInitiatingProcess(serverPid);
+        try
+        {
+            WindowsCaller.RequireLiveProcess(bootstrap);
+            WindowsCaller.RequireLiveProcess(child);
+            uint size = (uint)Marshal.SizeOf<ProcessBasicInformation>();
+            if (NtQueryInformationProcess(child, 0, out var info, size, out uint returned) != 0 ||
+                returned != size || info.ProcessId.ToUInt64() != serverPid ||
+                info.ParentProcessId.ToUInt64() != bootstrapPid)
+                throw new UnauthorizedAccessException("The pipe server is not the verified bootstrap's worker");
+            ProtectedInstallation.BindProcessImage(child, worker.Executable.SafeFileHandle);
+            WindowsCaller.RequireLiveProcess(bootstrap);
+            return child;
+        }
+        catch { child.Dispose(); throw; }
     }
 
     private void RequireClientProcess()

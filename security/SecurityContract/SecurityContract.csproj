@@ -10,7 +10,11 @@
     <DefineConstants>$(DefineConstants);CONSUMER_PREVIEW</DefineConstants>
     <Product>Windows AI Control</Product>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(WacDevelopment)' == 'true' and '$(ConsumerPreview)' != 'true'">
+    <DefineConstants>$(DefineConstants);WAC_DEVELOPMENT</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="ElevationBootstrap" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
     <PackageReference Include="System.Management" Version="10.0.0" Condition="'$(ConsumerPreview)' != 'true'" />
   </ItemGroup>

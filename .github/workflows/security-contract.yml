@@ -27,7 +27,7 @@ jobs:
       - name: Publish self-contained native preview
         shell: pwsh
         run: |
-          dotnet publish security/SecurityContract -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o "$env:RUNNER_TEMP/native-preview"
+          dotnet publish security/SecurityContract -c Release -r win-x64 --self-contained true -p:WacDevelopment=true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o "$env:RUNNER_TEMP/native-preview"
           if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
           & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --self-test
           if ($LASTEXITCODE -ne 0) { throw 'Published helper failed' }
@@ -42,6 +42,7 @@ jobs:
           if ($result.Status -cne 'PreviewOnly' -or $result.WriteAllowed -isnot [bool] -or $result.WriteAllowed -or @($result.Rows).Count -ne 1) { throw 'Invalid published response' }
 
       - name: Compile unelevated consumer installer
+        id: unsigned-installer
         shell: pwsh
         run: |
           $compiler = @(${env:ProgramFiles(x86)}, $env:ProgramFiles) |
@@ -54,6 +55,18 @@ jobs:
           ./scripts/Build-ConsumerInstaller.ps1 -Compiler $compiler -ExpectedCompilerSHA256 $compilerHash -ExpectedCommit $env:GITHUB_SHA -OutputDirectory $output
           Get-Content -LiteralPath (Join-Path $output 'build-metadata.json') -Raw
           Get-Content -LiteralPath (Join-Path $output 'Windows-AI-Control-Setup.sha256')
+          "directory=$output" >> $env:GITHUB_OUTPUT
+
+      - name: Retain unsigned build provenance
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-consumer-installer
+          path: |
+            ${{ steps.unsigned-installer.outputs.directory }}/Windows-AI-Control-Setup.exe
+            ${{ steps.unsigned-installer.outputs.directory }}/Windows-AI-Control-Setup.sha256
+            ${{ steps.unsigned-installer.outputs.directory }}/build-metadata.json
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Disposable registry execution and recovery
         shell: pwsh
@@ -78,7 +91,7 @@ jobs:
 
       - name: Signed installation and authenticated operations on disposable runner
         shell: pwsh
-        timeout-minutes: 4
+        timeout-minutes: 8
         run: |
           $fixture = [Guid]::NewGuid().ToString('N')
           $directory = Join-Path ([IO.Path]::GetTempPath()) "wac-signed-input-$fixture"
@@ -109,6 +122,15 @@ jobs:
               throw 'The desktop could not present the authenticated operation results'
             }
             Write-Host 'Signed Apply, recovery discovery and conflict-aware Rollback reached the desktop result formatter'
+            dotnet publish security/ElevationBootstrap -r win-x64 -c Release -o "$directory/bootstrap"
+            if ($LASTEXITCODE -ne 0) { throw 'Native elevation bootstrap publish failed' }
+            $bootstrap = Join-Path $directory 'bootstrap/ElevationBootstrap.exe'
+            $signedBootstrap = Set-AuthenticodeSignature -LiteralPath $bootstrap -Certificate $cert -HashAlgorithm SHA256 -ErrorAction Stop
+            if ($signedBootstrap.Status -ne 'Valid') { throw "Development bootstrap signature failed: $($signedBootstrap.Status)" }
+            & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --development-provision $source $bootstrap $pin
+            if ($LASTEXITCODE -ne 0) { throw 'Protected development provisioning failed' }
+            & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --development-verify-pipe
+            if ($LASTEXITCODE -ne 0) { throw 'Protected bootstrap pipe verification failed' }
           } finally {
             if ($cert) {
               if ($rootOpen) { $roots.Remove($cert) }
@@ -117,5 +139,4 @@ jobs:
             }
             $roots.Dispose()
             if (Test-Path -LiteralPath $source) { Remove-Item -LiteralPath $source }
-            Remove-Item -LiteralPath $directory
           }

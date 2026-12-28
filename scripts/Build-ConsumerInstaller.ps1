@@ -45,7 +45,7 @@ if($LASTEXITCODE -ne 0 -or $preview.Status -cne 'PreviewOnly' -or
    $preview.WriteAllowed -isnot [bool] -or $preview.WriteAllowed -or @($preview.Rows).Count -ne 4){
  throw 'Packaged preview failed its read-only contract.'
 }
-foreach($mode in @('--self-test','--registry-fixture-test','--protected-storage-test','--installation-readiness','--apply','--rollback')){
+foreach($mode in @('--self-test','--registry-fixture-test','--protected-storage-test','--installation-readiness','--apply','--rollback','--development-ready','--development-request','--development-verify-pipe')){
  & $helper $mode
  if($LASTEXITCODE -ne 2){throw "Unexpected packaged native command behavior for $mode"}
 }

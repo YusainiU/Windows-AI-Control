@@ -109,6 +109,15 @@ internal static class WindowsCaller
         return initiator;
     }
 
+    internal static void RequireLimitedDesktop()
+    {
+        using var impersonated = WindowsIdentity.GetCurrent(ifImpersonating: true);
+        using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+        if (impersonated is not null || !Environment.UserInteractive ||
+            Query<int>(identity.AccessToken, ElevationType) != LimitedElevation || Read(identity).SessionId <= 0)
+            throw new UnauthorizedAccessException("Start development operations from the limited token of an interactive administrator account");
+    }
+
     private static T Query<T>(SafeAccessTokenHandle token, int informationClass) where T : struct
     {
         uint size = (uint)Marshal.SizeOf<T>();

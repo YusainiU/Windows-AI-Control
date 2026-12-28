@@ -166,42 +166,42 @@ internal static class ReleaseTrust
     // The installer provides the signed package stream and an independently approved
     // release. This entry point stages protected files only and never starts them.
     internal static void StageInstalledRelease(Stream source, byte[] payload, byte[] signature,
-        RSA key, byte[] pin, long sequence, byte[] digest, PublisherTrust.Pin publisher)
+        RSA key, byte[] pin, long sequence, byte[] digest, PublisherTrust.Pin publisher, bool development = false)
     {
         ArgumentNullException.ThrowIfNull(publisher);
         RequireApprovedManifest(payload, signature, key, pin, sequence, digest);
         using var installation = InstallationLocations.OpenProgramFiles();
-        using var storage = InstallationLocations.OpenTransactionStorage(provision: true);
+        using var storage = InstallationLocations.OpenTransactionStorage(provision: true, development: development);
         StageInstalledReleaseCore(storage.Leaf, installation, source, payload, signature, key, pin, sequence, digest,
-            publisher, programFilesParent: true);
+            publisher, programFilesParent: true, development: development);
     }
 
     internal static VerifiedRelease OpenInstalledRelease(SafeFileHandle storage, RSA key, byte[] pin,
-        long sequence, byte[] digest, PublisherTrust.Pin publisher)
+        long sequence, byte[] digest, PublisherTrust.Pin publisher, bool development = false)
     {
         ArgumentNullException.ThrowIfNull(publisher);
         return OpenInstalledReleaseCore(storage, InstallationLocations.OpenProgramFiles(), key, pin, sequence, digest,
-            publisher);
+            publisher, development);
     }
 
     // The standard-user launcher uses a detached manifest and its independently approved
     // release identity. The elevated helper separately checks its protected release record.
     internal static VerifiedRelease OpenLaunchRelease(byte[] payload, byte[] signature, RSA key, byte[] pin,
-        long sequence, byte[] digest, PublisherTrust.Pin publisher)
+        long sequence, byte[] digest, PublisherTrust.Pin publisher, bool development = false)
     {
         ArgumentNullException.ThrowIfNull(publisher);
         return OpenLaunchReleaseCore(InstallationLocations.OpenProgramFiles(), payload, signature, key, pin,
-            sequence, digest, publisher);
+            sequence, digest, publisher, development);
     }
 
     private static VerifiedRelease OpenLaunchReleaseCore(InstallationReadiness.DirectoryChain installation,
-        byte[] payload, byte[] signature, RSA key, byte[] pin, long sequence, byte[] digest, PublisherTrust.Pin publisher)
+        byte[] payload, byte[] signature, RSA key, byte[] pin, long sequence, byte[] digest, PublisherTrust.Pin publisher, bool development = false)
     {
         try
         {
             digest = (byte[])digest.Clone();
             RequireApprovedManifest(payload, signature, key, pin, sequence, digest);
-            return OpenVerifiedSlot(installation, Slot(sequence, digest), digest, publisher);
+            return OpenVerifiedSlot(installation, Slot(sequence, digest), digest, publisher, development);
         }
         catch { installation.Dispose(); throw; }
     }
@@ -214,7 +214,7 @@ internal static class ReleaseTrust
 
     private static void StageInstalledReleaseCore(SafeFileHandle storage, InstallationReadiness.DirectoryChain installation,
         Stream source, byte[] payload, byte[] signature, RSA key, byte[] pin, long sequence, byte[] digest,
-        PublisherTrust.Pin? publisher, bool programFilesParent)
+        PublisherTrust.Pin? publisher, bool programFilesParent, bool development = false)
     {
         RequireProtectedStorage(storage);
         using var locked = ProtectedStorage.AcquireTransactionLock(storage);
@@ -232,7 +232,8 @@ internal static class ReleaseTrust
         RequireApprovedManifest(payload, signature, key, pin, sequence, digest);
         string name = Slot(sequence, digest);
         using var product = RelativeDirectory.OpenExecutableDirectory(installation.Leaf,
-            InstallationLocations.ProductDirectory, createIfMissing: true, programFilesParent);
+            development ? InstallationLocations.DevelopmentProductDirectory : InstallationLocations.ProductDirectory,
+            createIfMissing: true, programFilesParent);
         using var slot = RelativeDirectory.OpenExecutableDirectory(product, name, createIfMissing: true);
         using (var existing = RelativeDirectory.OpenFileIfPresent(slot, FileName))
         {
@@ -255,7 +256,7 @@ internal static class ReleaseTrust
 
     private static VerifiedRelease OpenInstalledReleaseCore(SafeFileHandle storage,
         InstallationReadiness.DirectoryChain installation, RSA key, byte[] pin, long sequence, byte[] digest,
-        PublisherTrust.Pin? publisher)
+        PublisherTrust.Pin? publisher, bool development = false)
     {
         try
         {
@@ -265,15 +266,16 @@ internal static class ReleaseTrust
             using var record = OpenRecord(storage, name + ".bin");
             var (payload, signature) = ReadRecord(record);
             RequireApprovedManifest(payload, signature, key, pin, sequence, digest);
-            return OpenVerifiedSlot(installation, name, digest, publisher);
+            return OpenVerifiedSlot(installation, name, digest, publisher, development);
         }
         catch { installation.Dispose(); throw; }
     }
 
     private static VerifiedRelease OpenVerifiedSlot(InstallationReadiness.DirectoryChain installation,
-        string name, byte[] digest, PublisherTrust.Pin? publisher)
+        string name, byte[] digest, PublisherTrust.Pin? publisher, bool development)
     {
-        var product = RelativeDirectory.OpenExecutableDirectory(installation.Leaf, InstallationLocations.ProductDirectory);
+        var product = RelativeDirectory.OpenExecutableDirectory(installation.Leaf,
+            development ? InstallationLocations.DevelopmentProductDirectory : InstallationLocations.ProductDirectory);
         installation.Retain(product);
         var slot = RelativeDirectory.OpenExecutableDirectory(product, name);
         installation.Retain(slot);

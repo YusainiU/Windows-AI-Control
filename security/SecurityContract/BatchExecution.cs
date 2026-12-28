@@ -192,6 +192,38 @@ internal static class BatchExecution
         return 0;
     }
 
+    internal static async Task RunDevelopmentOperationAsync(OperationPipe channel,
+        Microsoft.Win32.SafeHandles.SafeFileHandle storage, Guid registryFixture, bool useWindowsRestorePoints)
+    {
+        using var store = new RegistryFixture(registryFixture, persistent: true);
+        RestorePointPrerequisite.Point SyntheticPoint(Guid transaction) =>
+            new(41, $"Windows AI Control {transaction:N}", "20261228120000.000000+000");
+        string DescribeFixture(string confirmation) => confirmation.Replace(
+            "machine-wide registry settings (64-bit view)", "isolated HKCU fixture values", StringComparison.Ordinal);
+        var windows = OperationConsent.WindowsPrerequisites;
+        var prerequisites = useWindowsRestorePoints ? windows with
+        {
+            Confirm = confirmation => windows.Confirm("Disposable development operation with Windows restore points.\n\n" +
+                DescribeFixture(confirmation))
+        } : windows with
+        {
+            Confirm = confirmation => windows.Confirm(
+                "Disposable development operation. Windows policy settings and restore points remain untouched.\n\n" +
+                DescribeFixture(confirmation)
+                .Replace("A new Windows restore point is required before changing settings.",
+                    "This development operation verifies synthetic restore-point evidence.", StringComparison.Ordinal)
+                .Replace("Windows restore point", "synthetic restore point", StringComparison.Ordinal)),
+            CreateRestorePoint = SyntheticPoint,
+            VerifyRestorePoint = (point, transaction) =>
+            {
+                if (point != SyntheticPoint(transaction))
+                    throw new InvalidDataException("The development restore-point evidence does not match");
+            }
+        };
+        await ServeOperationAsync(channel, storage, store, ids => ReadPlan(store, ids), prerequisites)
+            .ConfigureAwait(false);
+    }
+
     internal static void SignedOperationFixture(Guid id, Func<byte[], byte[]> exchange)
     {
         string[] ids = ["NotepadAI", "PaintCreator", "PaintCocreator", "PaintGenerativeFill"];
@@ -454,10 +486,10 @@ internal static class BatchExecution
         private readonly Microsoft.Win32.RegistryKey hive;
         private readonly Microsoft.Win32.RegistryKey key;
         private readonly PolicyRegistryStore policies;
-        internal RegistryFixture(Guid? fixtureId = null, bool reopen = false)
+        internal RegistryFixture(Guid? fixtureId = null, bool reopen = false, bool persistent = false)
         {
             path = @"Software\WindowsAIControl-Test-" + (fixtureId ?? Guid.NewGuid()).ToString("N");
-            owns = !reopen;
+            owns = !reopen && !persistent;
             hive = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.CurrentUser, Microsoft.Win32.RegistryView.Registry64);
             try
             {
@@ -467,7 +499,7 @@ internal static class BatchExecution
                     policies = new(key);
                     return;
                 }
-                if (hive.OpenSubKey(path) is { } existing)
+                if (!persistent && hive.OpenSubKey(path) is { } existing)
                 {
                     existing.Dispose();
                     throw new InvalidOperationException("Fixture already exists");

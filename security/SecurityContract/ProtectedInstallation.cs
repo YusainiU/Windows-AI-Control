@@ -20,6 +20,20 @@ internal static class ProtectedInstallation
 
     internal static ProcessStartInfo VerifiedStartInfo(ReleaseTrust.VerifiedRelease release)
     {
+        string path = VerifiedExecutablePath(release);
+        var info = new ProcessStartInfo(path)
+        {
+            WorkingDirectory = Path.GetDirectoryName(path)!,
+            UseShellExecute = false
+        };
+        // The self-contained helper starts without caller-supplied runtime hooks or search paths.
+        info.Environment.Clear();
+        info.Environment["SystemRoot"] = Directory.GetParent(Environment.SystemDirectory)!.FullName;
+        return info;
+    }
+
+    internal static string VerifiedExecutablePath(ReleaseTrust.VerifiedRelease release)
+    {
         var pathBuffer = new StringBuilder(32768);
         var retained = release.Executable.SafeFileHandle;
         uint length = GetFinalPathNameByHandleW(retained, pathBuffer, (uint)pathBuffer.Capacity, 0);
@@ -34,15 +48,7 @@ internal static class ProtectedInstallation
         using var current = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (BoundaryFixture.Inspect(current) != BoundaryFixture.Inspect(retained))
             throw new UnauthorizedAccessException("The executable path no longer matches its verified handle");
-        var info = new ProcessStartInfo(path)
-        {
-            WorkingDirectory = Path.GetDirectoryName(path)!,
-            UseShellExecute = false
-        };
-        // The self-contained helper starts without caller-supplied runtime hooks or search paths.
-        info.Environment.Clear();
-        info.Environment["SystemRoot"] = Directory.GetParent(Environment.SystemDirectory)!.FullName;
-        return info;
+        return path;
     }
 
     internal static void BindProcessImage(SafeProcessHandle process, SafeFileHandle verifiedExecutable)

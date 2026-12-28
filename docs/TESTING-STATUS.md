@@ -48,4 +48,7 @@ dotnet run --project security/SecurityContract --configuration Release --no-buil
 Review scripts before running; use CI for elevated --protected-storage-test and isolated registry fixture acceptance. Never elevate checkout on primary PC. Check exit codes and expected negative cases. Do not repeat local tests every commit; run consolidated acceptance.
 
 ## Outstanding
+
+The opt-in development elevation route requires an interactive disposable Windows 11 desktop for UAC, native consent and WPF acceptance. The hosted Native AOT bootstrap probe tests signed provisioning and worker image, parent and pipe binding with a read-only request. [Interactive acceptance procedure](development-elevation-acceptance.md)
+
 Outstanding production acceptance includes trusted provisioning and launch, signing credentials, interactive caller authorization, abrupt termination and power-loss behavior, supported-edition effective enforcement, real policy Apply/Rollback and the full installer lifecycle. The owner currently has no disposable Windows VM. Production readiness remains blocked.

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PublishAot>true</PublishAot>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Product>Windows AI Control Development</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SecurityContract/SecurityContract.csproj" />
+  </ItemGroup>
+</Project>

@@ -111,6 +111,7 @@ internal static class Program
         throw new Exception("Invalid request accepted");
     }
 #endif
+    [STAThread]
     private static int Main(string[] args)
     {
         if (args.Length == 1 && args[0] == "--plan") return HelperCommand.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), false, true);
@@ -119,6 +120,31 @@ internal static class Program
 #if CONSUMER_PREVIEW
         return 2;
 #else
+#if WAC_DEVELOPMENT
+        if (args.Length > 0 && args[0].StartsWith("--development-", StringComparison.Ordinal))
+        {
+            try
+            {
+                return args switch
+                {
+                    ["--development-ready"] => DevelopmentOperations.CheckReady(),
+                    ["--development-request"] => DevelopmentOperations.Request(),
+                    ["--development-verify-pipe"] => DevelopmentOperations.VerifyProtectedTransport(),
+                    ["--development-worker", var invocation, var pid] => DevelopmentOperations.RunWorker(invocation, pid),
+                    ["--development-provision", var worker, var bootstrap, var pin] =>
+                        DevelopmentOperations.Provision(worker, bootstrap, pin),
+                    ["--development-provision", var worker, var bootstrap, var pin, "--windows-restore-points"] =>
+                        DevelopmentOperations.Provision(worker, bootstrap, pin, useWindowsRestorePoints: true),
+                    _ => 2
+                };
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                return 3;
+            }
+        }
+#endif
         if (args.Length == 3 && args[0] == "--preview-pipe-fixture") return OperationPipe.PreviewFixture(args[1], args[2]);
         if (args.Length == 4 && args[0] == "--signed-operation-fixture") return BatchExecution.SignedOperationChild(args[1], args[2], args[3]);
         if (args.Length == 2 && args[0] == "--restart-writer-fixture") return BatchExecution.RestartWriter(args[1]);

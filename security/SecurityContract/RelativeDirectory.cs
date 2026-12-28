@@ -149,6 +149,14 @@ internal static class RelativeDirectory
         PublishFile(directory, null, name, stream => stream.Write(data), executable: false);
     }
 
+#if !CONSUMER_PREVIEW
+    internal static void PublishDevelopmentApproval(SafeFileHandle directory, ReadOnlySpan<byte> contents)
+    {
+        byte[] data = contents.ToArray();
+        PublishFile(directory, null, DevelopmentOperations.ApprovalFile, stream => stream.Write(data), executable: true);
+    }
+#endif
+
     internal static void ReplaceProtectedCheckpoint(SafeFileHandle directory, ReadOnlySpan<byte> contents)
     {
         byte[] data = contents.ToArray();

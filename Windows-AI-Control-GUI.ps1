@@ -1,5 +1,5 @@
 #Requires -Version 5.1
-param()
+param([switch]$DevelopmentOperations)
 $ErrorActionPreference='Stop'
 $desktopAdmin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if($PSVersionTable.PSEdition -ne 'Desktop' -or [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Launch using Windows PowerShell 5.1 with -STA.'}
@@ -10,6 +10,9 @@ $catalog=@(Get-ControlPolicy (Join-Path $PSScriptRoot 'config/ai-policies.json')
 $version=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'VERSION') -Raw).Trim()
 $consumerInstalled=Test-Path -LiteralPath (Join-Path $PSScriptRoot '.windows-ai-control-install')
 if($consumerInstalled -and $desktopAdmin){throw 'Open Windows AI Control normally from Start.'}
+if($DevelopmentOperations -and ($consumerInstalled -or $desktopAdmin)){
+ throw 'Open the development desktop from an unelevated checkout in the disposable environment.'
+}
 $engine=Join-Path $PSScriptRoot 'windows-ai-control.ps1'
 $exe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
@@ -63,7 +66,7 @@ $reports=Join-Path $env:LOCALAPPDATA 'Windows-AI-Control'
 <Button Name="CreatePoint" Content="Create restore point" Padding="14,9" Margin="4"/>
 <Button Name="Backup" Content="Back up registry" Padding="14,9" Margin="4"/>
 <Button Name="Restore" Content="Preview registry rollback" Padding="14,9" Margin="4"/>
-<Button Name="ExecuteRestore" Content="Restore selected backup" Padding="14,9" Margin="4"/><Button Name="SystemProtection" Content="Open System Protection" Padding="14,9" Margin="4"/><Button Name="DeletePoint" Content="Delete application restore point" Padding="14,9" Margin="4"/>
+<Button Name="ExecuteRestore" Content="Restore selected backup" Padding="14,9" Margin="4"/><Button Name="DevelopmentRecovery" Content="Find development transaction" Visibility="Collapsed" Padding="14,9" Margin="4"/><Button Name="SystemProtection" Content="Open System Protection" Padding="14,9" Margin="4"/><Button Name="DeletePoint" Content="Delete application restore point" Padding="14,9" Margin="4"/>
 <Button Name="Wizard" Content="Windows recovery wizard" Padding="14,9" Margin="4"/>
 </WrapPanel>
 <TextBlock Text="Restore point deletion and full Windows recovery are not yet runtime validated. Do not delete recovery points prematurely." TextWrapping="Wrap" Margin="0,16,0,0"/>
@@ -231,6 +234,7 @@ function Show-StructuredResult($w,$output,$errors){
  if(Test-Path -LiteralPath $html -PathType Leaf){$script:resultHtml=$html;$window.FindName('OpenResult').IsEnabled=$true}
 }
 $script:worker=$null
+$script:developmentTransaction=$null
 $timer=New-Object Windows.Threading.DispatcherTimer
 $timer.Interval=[TimeSpan]::FromMilliseconds(300)
 $timer.Add_Tick({
@@ -239,6 +243,21 @@ $timer.Add_Tick({
  $w=$script:worker
  try{
  $w.Process.WaitForExit()
+ if($w.NativeRequest){
+  if($w.Process.ExitCode -ne 0 -or (Get-Item -LiteralPath $w.Out).Length -gt 32768){
+   $window.FindName('Results').Text=[string](Get-Content -LiteralPath $w.Err -Raw)
+   throw 'No verified development result was received. Check for a development transaction before retrying.'
+  }
+  $result=Get-Content -LiteralPath $w.Out -Raw | ConvertFrom-Json
+  Show-NativeOperationResult $result $w.NativeRequest
+  if($result.Status -cin @('Applied','RollbackAvailable','Conflict','RecoveryRequired') -and $result.TransactionId){
+   $script:developmentTransaction=$result.TransactionId
+  }elseif($w.NativeRequest.Action -ceq 'RecoveryStatus' -or $result.Status -ceq 'RolledBack'){
+   $script:developmentTransaction=$null
+  }
+  $window.FindName('Status').Text='Development operation finished. Review the verified result.'
+  return
+ }
  $w.Process.Refresh()
  # Start-Process may not retain a usable process handle after exit.
  $exitText=Get-Content -LiteralPath $w.ExitFile -Raw -ErrorAction SilentlyContinue
@@ -256,14 +275,36 @@ $timer.Add_Tick({
  $window.FindName('Status').Text="Operation finished (exit $($w.ExitCode)). Review results; registry match is not enforcement."
  Show-StructuredResult $w $output $errors
  Refresh-PolicyGrid
- }catch{$window.FindName('ResultSummary').Text=$_.Exception.Message}finally{
- Remove-Item -LiteralPath $w.Out,$w.Err,$w.ExitFile -Force -ErrorAction SilentlyContinue
+ }catch{
+  if($w.NativeRequest){
+   $script:developmentTransaction=$null
+   $window.FindName('Status').Text='Development result unavailable.'
+  }
+  $window.FindName('ResultSummary').Text=$_.Exception.Message
+ }finally{
+ $w.Process.Dispose()
+ $workerFiles=@($w.Out,$w.Err,$w.ExitFile,$w.InputFile)|Where-Object {$_}
+ Remove-Item -LiteralPath $workerFiles -Force -ErrorAction SilentlyContinue
  $script:worker=$null
  $window.FindName('Progress').IsIndeterminate=$false
  $window.FindName('Tabs').IsEnabled=$true
  }
 })
 $window.Add_Closing({param($sender,$eventArgs) if($script:worker){$eventArgs.Cancel=$true}})
+
+function Show-DesktopWorker([string]$Title){
+ $window.FindName('Tabs').SelectedIndex=4
+ $window.FindName('Tabs').IsEnabled=$false
+ $window.FindName('Results').Text=''
+ $window.FindName('ResultTitle').Text=$Title
+ $window.FindName('ResultSummary').Text='Please wait.'
+ $window.FindName('ResultWarnings').Text=''
+ $window.FindName('ResultPolicies').ItemsSource=$null
+ $window.FindName('OpenResult').IsEnabled=$false
+ $window.FindName('Progress').IsIndeterminate=$true
+ $window.FindName('Status').Text=$Title
+ $timer.Start()
+}
 
 function Invoke-DesktopEngine {
  param(
@@ -290,16 +331,7 @@ function Invoke-DesktopEngine {
  try {
  $process=Start-Process -FilePath $exe -ArgumentList @('-NoProfile','-NonInteractive','-OutputFormat','Text','-EncodedCommand',$encoded) -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
  $script:worker=@{Process=$process;Out=$out;Err=$err;ExitFile=$exitFile;Action=$Action;Profile=$ProfileName;ReportRoot=$reportRoot}
- $window.FindName('Tabs').SelectedIndex=4
- $window.FindName('Tabs').IsEnabled=$false
- $window.FindName('Results').Text="Running $Action..."
- $window.FindName('ResultTitle').Text="Running $Action..."
- $window.FindName('ResultSummary').Text='Please wait.'
- $window.FindName('ResultPolicies').ItemsSource=$null
- $window.FindName('OpenResult').IsEnabled=$false
- $window.FindName('Progress').IsIndeterminate=$true
- $window.FindName('Status').Text="Running $Action. Please wait."
- $timer.Start()
+ Show-DesktopWorker "Running $Action..."
  }catch{Remove-Item -LiteralPath $out,$err,$exitFile -Force -ErrorAction SilentlyContinue;throw}
 }
 function Invoke-ProfileAction([ValidateSet('Check','PreviewPolicy')][string]$Action){
@@ -444,7 +476,8 @@ function Show-NativeOperationResult($result,$request){
   [pscustomobject]@{
    FriendlyName=(Get-FriendlyPolicyName $row.PolicyId);Current=$row.Current;Target=$row.Target
    Outcome=$row.Outcome;Category=$row.Category;Name=$policy.Name;Path=$policy.Path
-   Description='Machine-wide registry setting in the 64-bit view';Compatibility=$policy.Compatibility;Source=$policy.Source
+   Description=if($request.Action -ceq 'Preview'){'Machine-wide registry setting in the 64-bit view'}else{'Isolated development registry value'}
+   Compatibility=$policy.Compatibility;Source=$policy.Source
   }
  })
  $script:resultHtml=$null
@@ -453,7 +486,9 @@ function Show-NativeOperationResult($result,$request){
  $window.FindName('ResultSummary').Text=if($view.TransactionId){
   "$($view.Summary)`nTransaction $($view.TransactionId)"
  }else{$view.Summary}
- $window.FindName('ResultWarnings').Text='Registry configuration is not proof of enforcement.'
+ $window.FindName('ResultWarnings').Text=if($request.Action -ceq 'Preview'){
+  'Registry configuration is not proof of enforcement.'
+ }else{'This result covers the disposable development registry fixture.'}
  $window.FindName('ResultPolicies').ItemsSource=$rows
  $window.FindName('Components').ItemsSource=$null
  $window.FindName('ComponentSummary').Text='No component scan performed.'
@@ -475,6 +510,44 @@ $nativeHelper=Join-Path $PSScriptRoot 'security\SecurityContract\bin\Release\net
 $packagedNative=Join-Path $PSScriptRoot 'native-preview\SecurityContract.exe'
 if(Test-Path -LiteralPath $packagedNative -PathType Leaf){$nativeHelper=$packagedNative}
 $window.FindName('NativePreview').IsEnabled=(!$desktopAdmin -and (Test-Path -LiteralPath $nativeHelper -PathType Leaf))
+
+function Start-DevelopmentOperation($request){
+ if(!$DevelopmentOperations -or $consumerInstalled -or $desktopAdmin -or $script:worker){
+  throw 'The development operation is unavailable.'
+ }
+ $inputPath=[IO.Path]::GetTempFileName()
+ $out=[IO.Path]::GetTempFileName()
+ $err=[IO.Path]::GetTempFileName()
+ try{
+  $request|ConvertTo-Json -Compress|Set-Content -LiteralPath $inputPath -Encoding ASCII
+  $process=Start-Process -FilePath $nativeHelper -ArgumentList '--development-request' -WindowStyle Hidden -RedirectStandardInput $inputPath -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
+  $null=$process.Handle
+  $script:worker=@{Process=$process;Out=$out;Err=$err;InputFile=$inputPath;NativeRequest=$request}
+  Show-DesktopWorker 'Waiting for development authorization and result…'
+ }catch{Remove-Item -LiteralPath $inputPath,$out,$err -Force -ErrorAction SilentlyContinue;throw}
+}
+if($DevelopmentOperations){
+ if(!(Test-Path -LiteralPath $nativeHelper -PathType Leaf)){throw 'Build the development client before opening this desktop.'}
+ & $nativeHelper --development-ready
+ if($LASTEXITCODE -ne 0){throw 'The protected development helper and limited UAC token are required.'}
+ $window.FindName('Apply').Content='Apply to development fixture'
+ $window.FindName('ExecuteRestore').Content='Roll back development transaction'
+ $window.FindName('DevelopmentRecovery').Visibility='Visible'
+ $window.FindName('Apply').IsEnabled=$true
+ $window.FindName('ExecuteRestore').IsEnabled=$true
+ $window.FindName('Apply').Add_Click({Invoke-UiSafe {
+  if([string]$window.FindName('Profile').SelectedItem.Content -ne 'Custom'){throw 'Choose Custom and select the development policies.'}
+  $ids=@($catalog|Where-Object {!$_.Review -and $script:customIds.ContainsKey($_.Id)}|ForEach-Object {$_.Id})
+  Start-DevelopmentOperation (New-ControlNativeRequest -Action Apply -PolicyId $ids)
+ }})
+ $window.FindName('DevelopmentRecovery').Add_Click({Invoke-UiSafe {
+  Start-DevelopmentOperation (New-ControlNativeRequest -Action RecoveryStatus)
+ }})
+ $window.FindName('ExecuteRestore').Add_Click({Invoke-UiSafe {
+  if(!$script:developmentTransaction){throw 'Select Find development transaction before rolling back.'}
+  Start-DevelopmentOperation (New-ControlNativeRequest -Action Rollback -TransactionId $script:developmentTransaction)
+ }})
+}
 
 $window.FindName('NativeReadiness').Add_Click({Invoke-UiSafe {
  if($desktopAdmin){throw 'Use the standard-user desktop.'}
@@ -499,7 +572,7 @@ $window.FindName('NativeReadiness').Add_Click({Invoke-UiSafe {
  $window.FindName('NativeReadinessText').Text=$lines -join [Environment]::NewLine
  $window.FindName('Results').Text=($report|ConvertTo-Json -Depth 6)
 }})
-$window.FindName('HeaderVersion').Text="$version | Consumer beta"
+$window.FindName('HeaderVersion').Text=if($DevelopmentOperations){"$version | Disposable development"}else{"$version | Consumer beta"}
 $window.FindName('AboutVersion').Text="$version | GPL-3.0"
 if($consumerInstalled){
  $window.FindName('NativeReadiness').Visibility='Collapsed'

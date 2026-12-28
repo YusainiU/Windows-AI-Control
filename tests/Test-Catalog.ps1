@@ -111,12 +111,13 @@ if(!$gui.Contains('-NonInteractive') -or !$gui.Contains('RedirectStandardOutput'
 
 if(!$gui.Contains('-ConfirmRollbackReuse') -or !$gui.Contains('SystemPropertiesProtection.exe')){throw 'GUI recovery controls missing'}
 
-if((Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim() -ne '0.1.0-beta.2'){throw 'Unexpected version'}
+$version=(Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
+if($version -notmatch '^\d+\.\d+\.\d+-beta\.\d+$'){throw 'Invalid beta version'}
 foreach($name in @('Setup.cmd','Setup-GUI.ps1','scripts/Shortcuts.ps1')){if(!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)){throw "Missing setup component $name"}}
 
 foreach($control in @('Apply','ExecuteRestore','CreatePoint','DeletePoint')){if(!$gui.Contains("FindName('$control').IsEnabled="+'$false')){throw "Missing desktop safety gate: $control"}}
 
-if(!$gui.Contains('Protected desktop preview') -or !$gui.Contains('StrokeStartLineCap')){throw 'Desktop branding missing'}
+if(!$gui.Contains('Name="HeaderVersion"') -or !$gui.Contains('Name="AboutVersion"') -or !$gui.Contains('StrokeStartLineCap')){throw 'Desktop version display or branding missing'}
 
 foreach($control in @('ResultPolicies','ResultSummary','OpenResult')){if(!$gui.Contains('Name="'+$control+'"')){throw "Missing result control $control"}}
 

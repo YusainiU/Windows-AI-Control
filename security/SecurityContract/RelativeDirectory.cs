@@ -121,6 +121,13 @@ internal static class RelativeDirectory
         PublishFile(directory, null, name, stream => stream.Write(data), executable: false);
     }
 
+    internal static void ReplaceProtectedCheckpoint(SafeFileHandle directory, ReadOnlySpan<byte> contents)
+    {
+        byte[] data = contents.ToArray();
+        PublishFile(directory, null, ProtectedStorage.CurrentCheckpointFile, stream => stream.Write(data),
+            executable: false, replace: true);
+    }
+
     internal static void PublishExecutable(SafeFileHandle staging, SafeFileHandle target, Stream source,
         byte[] digest)
     {
@@ -145,7 +152,7 @@ internal static class RelativeDirectory
     }
 
     private static void PublishFile(SafeFileHandle directory, SafeFileHandle? target, string name,
-        Action<FileStream> write, bool executable)
+        Action<FileStream> write, bool executable, bool replace = false)
     {
         ValidateName(name);
         string sddl = executable ? InstallationLocations.ExecutableSddl : "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)";
@@ -157,7 +164,7 @@ internal static class RelativeDirectory
         {
             write(stream);
             stream.Flush(true);
-            RenameNewFile(pending, target, name);
+            RenameFile(pending, target, name, replace);
             published = true;
         }
         finally
@@ -172,7 +179,7 @@ internal static class RelativeDirectory
         }
     }
 
-    private static void RenameNewFile(SafeFileHandle file, SafeFileHandle? target, string name)
+    private static void RenameFile(SafeFileHandle file, SafeFileHandle? target, string name, bool replace)
     {
         const int fileRenameInformation = 10;
         int lengthOffset = Marshal.OffsetOf<FileRenameInformation>(nameof(FileRenameInformation.FileNameLength)).ToInt32();
@@ -180,6 +187,7 @@ internal static class RelativeDirectory
         byte[] encoded = System.Text.Encoding.Unicode.GetBytes(name);
         int rootOffset = Marshal.OffsetOf<FileRenameInformation>(nameof(FileRenameInformation.RootDirectory)).ToInt32();
         var rename = new byte[Marshal.SizeOf<FileRenameInformation>() + encoded.Length];
+        rename[0] = replace ? (byte)1 : (byte)0;
         BinaryPrimitives.WriteInt32LittleEndian(rename.AsSpan(lengthOffset), encoded.Length);
         encoded.CopyTo(rename.AsSpan(nameOffset));
         bool retained = false;

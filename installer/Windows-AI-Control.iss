@@ -1,11 +1,12 @@
-; Development prototype. Build only from a reviewed checkout.
+; Interim consumer beta. Build from an exact reviewed commit.
 [Setup]
 AppId=WindowsAIControlConsumerBootstrap
 AppName=Windows AI Control
-AppVersion=0.1.0-beta.2
+AppVersion=0.1.0-beta.3
 AppPublisher=Windows AI Control Project
-VersionInfoVersion=0.1.0.2
-VersionInfoProductVersion=0.1.0.2
+VersionInfoVersion=0.1.0.3
+VersionInfoProductVersion=0.1.0.3
+VersionInfoProductTextVersion=0.1.0-beta.3
 SetupLogging=yes
 DefaultDirName={localappdata}\Windows-AI-Control-Setup
 PrivilegesRequired=lowest
@@ -58,7 +59,7 @@ begin
     UpdateConfirmed := False;
     if DirExists(ExpandConstant('{localappdata}\Windows-AI-Control-App')) or
       DirExists(ExpandConstant('{localappdata}\Windows-AI-Control-App.update-pending')) then begin
-      UpdateConfirmed := MsgBox('Close Windows AI Control and disable scheduled monitoring before updating. Continue?', mbConfirmation, MB_YESNO) = IDYES;
+      UpdateConfirmed := MsgBox('Close Windows AI Control and disable scheduled monitoring before updating. Continue?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
       Result := UpdateConfirmed;
       if not Result then Log('Update declined before installation.');
     end;

@@ -18,6 +18,18 @@ internal static class BatchExecution
     private sealed record Entry(string PolicyId, int? Before, string Phase);
     private sealed record Result(string Status, byte[] Journal, byte[] Checkpoint, CheckpointTrust.Anchor Anchor);
 
+    private static Result SealProgress(byte[] key, Guid transaction, long sequence, Entry[] rows, string status)
+    {
+        var payload = JsonSerializer.SerializeToUtf8Bytes(new { Schema = 1, Id = transaction, SimulationOnly = true,
+            Rows = rows.Select(row => new { row.PolicyId, Before = new {
+                Exists = row.Before.HasValue, Kind = row.Before.HasValue ? "DWord" : null, Value = row.Before },
+                row.Phase }).ToArray() });
+        var journal = JournalContract.Seal(key, payload, transaction);
+        var checkpoint = CheckpointTrust.Seal(key, transaction, sequence, journal);
+        var anchor = new CheckpointTrust.Anchor(transaction, sequence, SHA256.HashData(journal), SHA256.HashData(key));
+        return new Result(status, journal, checkpoint, anchor);
+    }
+
     private static TransactionEngine.Row[] ReadPlan(IStore store, string[] ids) => ids.Select(id =>
     {
         var target = HelperPlan.Resolve(id);
@@ -45,16 +57,7 @@ internal static class BatchExecution
         long sequence = 0;
         Result Save(string status)
         {
-            var payload = JsonSerializer.SerializeToUtf8Bytes(new { Schema = 1, Id = tx, SimulationOnly = true,
-                Rows = rows.Select(row => new { row.PolicyId, Before = new {
-                    Exists = row.Before.HasValue, Kind = row.Before.HasValue ? "DWord" : null, Value = row.Before },
-                    row.Phase }).ToArray() });
-            var journal = JournalContract.Seal(key, payload, tx);
-            var checkpoint = CheckpointTrust.Seal(key, tx, ++sequence, journal);
-            var anchor = new CheckpointTrust.Anchor(tx, sequence, SHA256.HashData(journal), SHA256.HashData(key));
-            if (CheckpointTrust.Inspect(key, anchor, journal, checkpoint) != "ConsistentOnly")
-                throw new InvalidOperationException("Checkpoint failed");
-            var record = new Result(status, journal, checkpoint, anchor);
+            var record = SealProgress(key, tx, ++sequence, rows, status);
             persist?.Invoke(record);
             return record;
         }
@@ -74,6 +77,11 @@ internal static class BatchExecution
             rows[i] = row with { Phase = "IntentRecorded" };
             result = Save("IntentRecorded");
             if (i == failAt) return result;
+            if (store.Read(row.PolicyId) != row.Before)
+            {
+                rows[i] = row;
+                return Save("Conflict");
+            }
             store.Write(row.PolicyId, 1);
             if (store.Read(row.PolicyId) != 1) return Save("RecoveryRequired");
             rows[i] = row with { Phase = "Verified" };
@@ -81,24 +89,58 @@ internal static class BatchExecution
         }
         return result with { Status = "Verified" };
     }
-    private static string[] Recover(IStore store, byte[] key, Result result, CheckpointTrust.Anchor trusted)
+    private static string[] Recover(IStore store, byte[] key, Result result, CheckpointTrust.Anchor trusted,
+        Action<Result>? persist = null)
     {
         if (CheckpointTrust.Inspect(key, trusted, result.Journal, result.Checkpoint) != "ConsistentOnly")
             throw new InvalidOperationException("Untrusted recovery");
         using var doc = JsonDocument.Parse(JournalContract.Open(key, result.Journal, trusted.Transaction));
-        var decisions = new List<string>();
-        foreach (var row in doc.RootElement.GetProperty("Rows").EnumerateArray().Reverse())
+        var rows = doc.RootElement.GetProperty("Rows").EnumerateArray().Select(row =>
         {
-            string phase = row.GetProperty("Phase").GetString()!;
-            if (phase is not ("Verified" or "IntentRecorded")) continue;
-            string id = row.GetProperty("PolicyId").GetString()!;
             var original = row.GetProperty("Before").GetProperty("Value");
-            int? before = original.ValueKind == JsonValueKind.Null ? null : original.GetInt32();
-            int? current = store.Read(id);
-            if (current == before) { decisions.Add("OriginalObserved"); continue; }
-            if (current != 1) { decisions.Add("Conflict"); continue; }
-            store.Write(id, before);
-            decisions.Add(store.Read(id) == before ? "Restored" : "RecoveryRequired");
+            return new Entry(row.GetProperty("PolicyId").GetString()!,
+                original.ValueKind == JsonValueKind.Null ? null : original.GetInt32(),
+                row.GetProperty("Phase").GetString()!);
+        }).ToArray();
+        long sequence = trusted.Sequence;
+        void Save(int index, string phase)
+        {
+            rows[index] = rows[index] with { Phase = phase };
+            persist?.Invoke(SealProgress(key, trusted.Transaction, checked(++sequence), rows, phase));
+        }
+
+        var decisions = new List<string>();
+        for (int index = rows.Length - 1; index >= 0; index--)
+        {
+            var row = rows[index];
+            if (row.Phase == "RollbackConflict") { decisions.Add("Conflict"); continue; }
+            if (row.Phase is not ("Verified" or "IntentRecorded" or "RollbackIntent")) continue;
+            int? current = store.Read(row.PolicyId);
+            if (current == 1 && row.Phase != "RollbackIntent")
+            {
+                Save(index, "RollbackIntent");
+                current = store.Read(row.PolicyId);
+            }
+            if (current == row.Before)
+            {
+                Save(index, "Restored");
+                decisions.Add("OriginalObserved");
+                continue;
+            }
+            if (current != 1)
+            {
+                Save(index, "RollbackConflict");
+                decisions.Add("Conflict");
+                continue;
+            }
+            store.Write(row.PolicyId, row.Before);
+            if (store.Read(row.PolicyId) != row.Before)
+            {
+                decisions.Add("RecoveryRequired");
+                break;
+            }
+            Save(index, "Restored");
+            decisions.Add("Restored");
         }
         return decisions.ToArray();
     }
@@ -197,10 +239,11 @@ internal static class BatchExecution
         byte[] key = ProtectedData.Unprotect(Read("key.bin"), null, DataProtectionScope.LocalMachine);
         try
         {
-            var anchor = JsonSerializer.Deserialize<CheckpointTrust.Anchor>(
-                ProtectedData.Unprotect(Read("anchor.bin"), null, DataProtectionScope.LocalMachine));
-            if (anchor is null) return 5;
-            try { ProtectedStorage.ReadCheckpoint(handle, key, anchor); }
+            try
+            {
+                var anchor = ProtectedStorage.ReadLocalCurrent(handle, key);
+                ProtectedStorage.ReadCheckpoint(handle, key, anchor);
+            }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
             { return 6; }
             return 0;
@@ -230,14 +273,6 @@ internal static class BatchExecution
         acl.SetSecurityDescriptorSddlForm(InstallationLocations.StorageSddl);
         root.Create(acl);
         byte[] key = RandomNumberGenerator.GetBytes(32);
-        var checkpointNames = new List<string>();
-        void Save(string name, byte[] bytes)
-        {
-            string pending = Path.Combine(root.FullName, name + ".pending");
-            using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            { stream.Write(bytes); stream.Flush(true); }
-            File.Move(pending, Path.Combine(root.FullName, name), true);
-        }
         try
         {
             using var handle = DirectoryBoundary.Open(root.FullName);
@@ -252,47 +287,76 @@ internal static class BatchExecution
                 stream.ReadExactly(bytes);
                 return bytes;
             }
-            Save("key.bin", ProtectedData.Protect(key, null, DataProtectionScope.LocalMachine));
+            RelativeDirectory.PublishProtectedFile(handle, "key.bin",
+                ProtectedData.Protect(key, null, DataProtectionScope.LocalMachine));
             using var store = new RegistryFixture();
             string[] ids = ["NotepadAI", "PaintCreator"];
             store.Write(ids[0], 0);
             RelativeDirectory.CreateProtectedFile(handle, ProtectedStorage.TransactionLockFile).Dispose();
             var caller = new OperationConsent.Caller(
                 new System.Security.Principal.SecurityIdentifier("S-1-5-21-1-2-3-1001"), 1, 10);
-            Result? previous = null;
+            Result? first = null;
             Result? latest = null;
+            void Commit(Result record)
+            {
+                if (latest is null)
+                {
+                    ProtectedStorage.InitializeLocalCurrent(handle, key, record.Anchor, record.Journal, record.Checkpoint);
+                    first = record;
+                }
+                else
+                {
+                    ProtectedStorage.StageCheckpoint(handle, key, record.Anchor, record.Journal, record.Checkpoint);
+                    var beforeAdvance = ProtectedStorage.ReadLocalCurrent(handle, key);
+                    if (beforeAdvance.Sequence != latest.Anchor.Sequence)
+                        throw new InvalidOperationException("Staging advanced the current checkpoint");
+                    ProtectedStorage.AdvanceLocalCurrent(handle, key, record.Anchor, record.Journal, record.Checkpoint);
+                }
+                latest = record;
+            }
             new OperationConsent().Apply(caller, caller, () => ReadPlan(store, ids), _ => true,
                 () => ProtectedStorage.AcquireTransactionLock(handle), plan =>
             {
                 RelativeDirectory.Reject(() => ProtectedStorage.AcquireTransactionLock(handle));
-                return ExecuteApproved(store, plan, key, 1, record =>
-                {
-                    checkpointNames.Add(ProtectedStorage.CheckpointName(record.Anchor));
-                    ProtectedStorage.StageCheckpoint(handle, key, record.Anchor, record.Journal, record.Checkpoint);
-                    if (latest is not null)
-                    {
-                        var beforeAdvance = ProtectedStorage.ReadCheckpoint(handle, key, latest.Anchor);
-                        if (!beforeAdvance.Journal.SequenceEqual(latest.Journal))
-                            throw new InvalidOperationException("Staging advanced the trusted checkpoint");
-                    }
-                    Save("anchor.bin", ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(record.Anchor), null, DataProtectionScope.LocalMachine));
-                    previous = latest;
-                    latest = record;
-                });
+                return ExecuteApproved(store, plan, key, 1, Commit);
             });
             using var recoveryLock = ProtectedStorage.AcquireTransactionLock(handle);
-            if (previous is null || latest is null) throw new Exception("Missing transaction");
+            if (first is null || latest is null) throw new Exception("Missing transaction");
             if (RunProtectedReader(token) != 0) throw new Exception("Independent protected reader failed");
             CryptographicOperations.ZeroMemory(key);
             key = ProtectedData.Unprotect(Read("key.bin"), null, DataProtectionScope.LocalMachine);
-            byte[] anchorBytes = ProtectedData.Unprotect(Read("anchor.bin"), null, DataProtectionScope.LocalMachine);
-            var anchor = JsonSerializer.Deserialize<CheckpointTrust.Anchor>(anchorBytes) ?? throw new FormatException("Missing anchor");
-            var persisted = ProtectedStorage.ReadCheckpoint(handle, key, anchor);
-            var loaded = new Result(latest.Status, persisted.Journal, persisted.Checkpoint, anchor);
-            if (!Recover(store, key, loaded, anchor).SequenceEqual(new[] { "OriginalObserved", "Restored" }) ||
-                store.Read(ids[0]) != 0 || store.Read(ids[1]) is not null)
-                throw new Exception("Protected recovery failed");
-            File.Copy(Path.Combine(root.FullName, ProtectedStorage.CheckpointName(previous.Anchor)),
+
+            Result Load()
+            {
+                var current = ProtectedStorage.ReadLocalCurrent(handle, key);
+                var record = ProtectedStorage.ReadCheckpoint(handle, key, current);
+                return new Result("RecoveryRequired", record.Journal, record.Checkpoint, current);
+            }
+
+            var loaded = Load();
+            bool interrupted = false;
+            try
+            {
+                Recover(store, key, loaded, loaded.Anchor, record =>
+                {
+                    if (record.Status == "Restored" && store.Read(ids[0]) == 0)
+                        throw new OperationCanceledException("Fixture interruption after restoring the registry value");
+                    Commit(record);
+                });
+            }
+            catch (OperationCanceledException) { interrupted = true; }
+            if (!interrupted || store.Read(ids[0]) != 0 || store.Read(ids[1]) is not null)
+                throw new Exception("Rollback interruption was not exercised");
+            var recovery = Load();
+            if (!Recover(store, key, recovery, recovery.Anchor, Commit).SequenceEqual(new[] { "OriginalObserved" }))
+                throw new Exception("Protected rollback did not resume from persisted intent");
+            var completed = Load();
+            store.Write(ids[0], 2);
+            if (Recover(store, key, completed, completed.Anchor, Commit).Length != 0 || store.Read(ids[0]) != 2)
+                throw new Exception("Completed rollback reconsidered a restored row");
+
+            var anchor = completed.Anchor;
+            File.Copy(Path.Combine(root.FullName, ProtectedStorage.CheckpointName(first.Anchor)),
                 Path.Combine(root.FullName, ProtectedStorage.CheckpointName(anchor)), overwrite: true);
             bool rejected = false;
             try { ProtectedStorage.ReadCheckpoint(handle, key, anchor); }
@@ -302,13 +366,10 @@ internal static class BatchExecution
         finally
         {
             CryptographicOperations.ZeroMemory(key);
-            foreach (string name in new[] { "key.bin", "key.bin.pending", "anchor.bin", "anchor.bin.pending", "record", "pending",
-                ProtectedStorage.TransactionLockFile })
-                File.Delete(Path.Combine(root.FullName, name));
-            foreach (string name in checkpointNames) File.Delete(Path.Combine(root.FullName, name));
+            foreach (FileInfo file in root.EnumerateFiles()) file.Delete();
             root.Delete(false);
         }
-        Console.WriteLine("Protected key, checkpoint and registry recovery integration passed");
+        Console.WriteLine("Protected current checkpoint and resumable registry rollback integration passed");
     }
     internal static void PersistentRegistrySelfTest()
     {

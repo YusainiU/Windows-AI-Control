@@ -49,6 +49,7 @@ internal static class SecurityContract
 
 internal static class Program
 {
+#if !CONSUMER_PREVIEW
     private static void Reject(string json)
     {
         try { SecurityContract.ParsePreview(System.Text.Encoding.UTF8.GetBytes(json)); }
@@ -56,17 +57,21 @@ internal static class Program
         catch (JsonException) { return; }
         throw new Exception("Invalid request accepted");
     }
+#endif
     private static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--plan") return HelperCommand.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), false, true);
+        if (args.Length == 1 && args[0] == "--observe") return HelperCommand.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), true);
+        if (args.Length == 1 && args[0] == "--preview") return HelperCommand.Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
+#if CONSUMER_PREVIEW
+        return 2;
+#else
         if (args.Length == 2 && args[0] == "--restart-writer-fixture") return BatchExecution.RestartWriter(args[1]);
         if (args.Length == 2 && args[0] == "--protected-read-fixture") return BatchExecution.ProtectedReadChild(args[1]);
         if (args.Length == 3 && args[0] == "--signed-install-fixture") return ReleaseTrust.SignedInstallationFixture(args[1], args[2]);
         if (args.Length == 3 && args[0] == "--fixture-post-replace") return PersistenceFixture.Child(args[1], args[2], true, true);
         if (args.Length == 3 && args[0] == "--fixture-interrupt") return PersistenceFixture.Child(args[1], args[2], true);
         if (args.Length == 3 && args[0] == "--fixture-read") return PersistenceFixture.Child(args[1], args[2]);
-        if (args.Length == 1 && args[0] == "--plan") return HelperCommand.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), false, true);
-        if (args.Length == 1 && args[0] == "--observe") return HelperCommand.Run(Console.OpenStandardInput(), Console.OpenStandardOutput(), true);
-        if (args.Length == 1 && args[0] == "--preview") return HelperCommand.Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
         if (args.Length == 1 && args[0] == "--installation-readiness") return InstallationLocations.Report();
         if (args.Length == 1 && args[0] == "--registry-fixture-test") { BatchExecution.RegistrySelfTest(); BatchExecution.PersistentRegistrySelfTest(); BatchExecution.RestartSelfTest(); return 0; }
         if (args.Length == 1 && args[0] == "--protected-storage-test") { ProtectedStorage.SelfTest(); ProtectedInstallation.SelfTest(); BatchExecution.ProtectedRecoverySelfTest(); return 0; }
@@ -115,5 +120,6 @@ internal static class Program
         BatchExecution.SelfTest();
         Console.WriteLine("Security contract self-tests passed (no privileged operations)");
         return 0;
+#endif
     }
 }

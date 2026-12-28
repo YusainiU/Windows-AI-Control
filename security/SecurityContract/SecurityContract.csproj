@@ -6,6 +6,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(ConsumerPreview)' == 'true'">
+    <DefineConstants>$(DefineConstants);CONSUMER_PREVIEW</DefineConstants>
+    <Product>Windows AI Control</Product>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
   </ItemGroup>

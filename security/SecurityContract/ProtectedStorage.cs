@@ -6,6 +6,7 @@ using Microsoft.Win32.SafeHandles;
 internal static class ProtectedStorage
 {
     internal const string TransactionLockFile = "transaction.lock";
+    internal const string CurrentCheckpointFile = "current-checkpoint.bin";
     private const int CheckpointLength = 120, MaximumJournalLength = 100000;
 
     internal static string CheckpointName(CheckpointTrust.Anchor anchor)
@@ -49,6 +50,48 @@ internal static class ProtectedStorage
         if (CheckpointTrust.Inspect(key, trusted, journal, checkpoint) != "ConsistentOnly")
             throw new InvalidDataException("The persisted checkpoint does not match independent state");
         return (journal, checkpoint);
+    }
+
+    internal static CheckpointTrust.Anchor ReadLocalCurrent(SafeFileHandle storage, byte[] key)
+    {
+        RequireDirectory(storage);
+        using var file = RelativeDirectory.OpenFile(storage, CurrentCheckpointFile);
+        if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(file, file: true)))
+            throw new UnauthorizedAccessException("Unsafe current checkpoint permissions");
+        using var stream = new FileStream(file, FileAccess.Read);
+        if (stream.Length != CheckpointLength)
+            throw new InvalidDataException("Invalid current checkpoint length");
+        var pointer = new byte[CheckpointLength];
+        stream.ReadExactly(pointer);
+        return CheckpointTrust.OpenLocalPointer(key, pointer);
+    }
+
+    // Caller holds the transaction lock. Initialization is create-only and is reserved for
+    // freshly provisioned storage. A missing pointer in existing storage must fail closed.
+    internal static void InitializeLocalCurrent(SafeFileHandle storage, byte[] key,
+        CheckpointTrust.Anchor initial, byte[] journal, byte[] checkpoint)
+    {
+        if (initial.Sequence != 1) throw new InvalidDataException("Invalid initial checkpoint");
+        StageCheckpoint(storage, key, initial, journal, checkpoint);
+        RelativeDirectory.PublishProtectedFile(storage, CurrentCheckpointFile, checkpoint);
+    }
+
+    // Caller holds the transaction lock. Staging alone grants no authority to the new record.
+    internal static void AdvanceLocalCurrent(SafeFileHandle storage, byte[] key,
+        CheckpointTrust.Anchor proposed, byte[] journal, byte[] checkpoint)
+    {
+        var current = ReadLocalCurrent(storage, key);
+        if (current.Transaction != proposed.Transaction || proposed.Sequence != checked(current.Sequence + 1))
+            throw new InvalidDataException("Invalid protected checkpoint transition");
+        ReadCheckpoint(storage, key, current);
+        if (CheckpointTrust.Inspect(key, proposed, journal, checkpoint) != "ConsistentOnly")
+            throw new InvalidDataException("Invalid proposed checkpoint");
+        bool staged;
+        using (var existing = RelativeDirectory.OpenFileIfPresent(storage, CheckpointName(proposed)))
+            staged = existing is not null;
+        if (staged) ReadCheckpoint(storage, key, proposed);
+        else StageCheckpoint(storage, key, proposed, journal, checkpoint);
+        RelativeDirectory.ReplaceProtectedCheckpoint(storage, checkpoint);
     }
 
     private static void RequireDirectory(SafeFileHandle storage)

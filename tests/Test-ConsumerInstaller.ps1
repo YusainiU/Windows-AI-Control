@@ -103,6 +103,12 @@ try {
   catch { $rejected=$_.Exception.Message -like '*Experimental policy and recovery changes are unavailable*' }
   if(!$rejected){throw 'Installed CLI accepted experimental flags'}
  }
+ foreach($action in @('Apply','Disable','ImportProfile','RemoveApps','RemoveRecall','Restore','NewRestorePoint','DeleteRestorePoint')){
+  $rejected=$false
+  try { & (Join-Path $live 'windows-ai-control.ps1') -Action $action }
+  catch { $rejected=$_.Exception.Message -like '*Experimental policy and recovery changes are unavailable*' }
+  if(!$rejected){throw "Installed CLI did not reject $action before loading the policy engine"}
+ }
 } finally {Remove-Item -LiteralPath $probe -Recurse -Force}
 Write-Host 'New directory path checks passed'
 Write-Host 'Interrupted consumer update and uninstall checks passed'

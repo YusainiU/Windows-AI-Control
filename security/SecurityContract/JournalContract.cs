@@ -49,9 +49,12 @@ internal static class JournalContract
             else if (exists != JsonValueKind.False || kind.ValueKind != JsonValueKind.Null || value.ValueKind != JsonValueKind.Null)
                 throw new FormatException("Invalid absent state");
             var phase = Str(row.GetProperty("Phase"));
-            if (phase is not ("Prepared" or "IntentRecorded" or "Verified" or "NoChange") ||
+            if (phase is not ("Prepared" or "IntentRecorded" or "Verified" or "NoChange" or
+                              "RollbackIntent" or "Restored" or "RollbackConflict") ||
                 (pending && phase != "Prepared") ||
-                (phase == "NoChange" && (exists != JsonValueKind.True || original != 1)))
+                (phase == "NoChange" && (exists != JsonValueKind.True || original != 1)) ||
+                (phase is ("IntentRecorded" or "Verified" or "RollbackIntent" or "Restored" or "RollbackConflict") &&
+                 exists == JsonValueKind.True && original == 1))
                 throw new FormatException("Invalid phase");
             if (phase is "Prepared" or "IntentRecorded") pending = true;
         }

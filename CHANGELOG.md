@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.0-beta.3 — consumer beta review candidate
+
+Offline Audit, Preview, reports and manual policy guidance. The per-user installer builds from an exact commit and produces SHA-256 and signing-status metadata. Packaged native commands are limited to preview. Policy and recovery mutations and privileged helper deployment are disabled. The review build is unsigned.
+
 ## v0.1.0-beta.2 — development candidate, unpublished
 
 Beginner start screen, basic/advanced navigation, plain-language policy names, simplified scan summary, and experimental single-file installer with update and uninstall registration. Protected Apply remains disabled. EXE compilation, signing and native lifecycle acceptance remain outstanding. Not approved for distribution.

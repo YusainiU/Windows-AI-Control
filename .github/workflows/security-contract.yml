@@ -27,16 +27,16 @@ jobs:
       - name: Publish self-contained native preview
         shell: pwsh
         run: |
-          dotnet publish security/SecurityContract -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o native-preview
+          dotnet publish security/SecurityContract -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o "$env:RUNNER_TEMP/native-preview"
           if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
-          & ./native-preview/SecurityContract.exe --self-test
+          & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --self-test
           if ($LASTEXITCODE -ne 0) { throw 'Published helper failed' }
 
       - name: Published helper preview protocol
         shell: pwsh
         run: |
           $request = '{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}'
-          $response = $request | & ./native-preview/SecurityContract.exe --plan
+          $response = $request | & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --plan
           if ($LASTEXITCODE -ne 0) { throw 'Published preview failed' }
           $result = $response | ConvertFrom-Json
           if ($result.Status -cne 'PreviewOnly' -or $result.WriteAllowed -isnot [bool] -or $result.WriteAllowed -or @($result.Rows).Count -ne 1) { throw 'Invalid published response' }
@@ -49,27 +49,22 @@ jobs:
             Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
             Select-Object -First 1
           if (!$compiler) { throw 'The standard Windows runner image is missing its Inno Setup compiler' }
-          $signature = Get-AuthenticodeSignature -LiteralPath $compiler
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -ne 'Pyrsys B.V.') {
-            throw 'The runner Inno Setup compiler did not pass publisher verification'
-          }
+          $compilerHash = (Get-FileHash -LiteralPath $compiler -Algorithm SHA256).Hash
           $output = Join-Path $env:RUNNER_TEMP ('wac-installer-' + [guid]::NewGuid())
-          New-Item -ItemType Directory -Path $output -ErrorAction Stop | Out-Null
-          & $compiler '/Q' "/O$output" (Resolve-Path 'installer/Windows-AI-Control.iss').Path
-          if ($LASTEXITCODE -ne 0) { throw 'Consumer installer compiler failed' }
-          $installer = Get-Item -LiteralPath (Join-Path $output 'Windows-AI-Control-Setup.exe') -ErrorAction Stop
-          "Compiled the disposable consumer installer ($($installer.Length) bytes)"
+          ./scripts/Build-ConsumerInstaller.ps1 -Compiler $compiler -ExpectedCompilerSHA256 $compilerHash -ExpectedCommit $env:GITHUB_SHA -OutputDirectory $output
+          Get-Content -LiteralPath (Join-Path $output 'build-metadata.json') -Raw
+          Get-Content -LiteralPath (Join-Path $output 'Windows-AI-Control-Setup.sha256')
 
       - name: Disposable registry execution and recovery
         shell: pwsh
         run: |
-          & ./native-preview/SecurityContract.exe --registry-fixture-test
+          & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --registry-fixture-test
           if ($LASTEXITCODE -ne 0) { throw 'Registry fixture failed' }
 
       - name: Protected execution readiness diagnostics
         shell: pwsh
         run: |
-          $result = & ./native-preview/SecurityContract.exe --installation-readiness | ConvertFrom-Json
+          $result = & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --installation-readiness | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $result.Status -cne 'Blocked' -or $result.WriteAllowed -ne $false -or !$result.StorageInspection -or !$result.HelperInspection) { throw 'Readiness contract failed' }
           if ($result.OfflineReplay.Freshness -cne 'Unestablished' -or !$result.OfflineReplay.Device -or !$result.ExecutableAnchor.Status) { throw 'Offline readiness contract failed' }
           $result | Select-Object OfflineReplay, ExecutableAnchor | ConvertTo-Json -Compress
@@ -77,7 +72,7 @@ jobs:
       - name: Protected storage acceptance on disposable runner
         shell: pwsh
         run: |
-          & ./native-preview/SecurityContract.exe --protected-storage-test
+          & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --protected-storage-test
           if ($LASTEXITCODE -ne 0) { throw 'Protected storage acceptance failed' }
 
       - name: Signed installation and image binding on disposable runner
@@ -92,7 +87,7 @@ jobs:
           $rootOpen = $false
           New-Item -Path $directory -ItemType Directory -ErrorAction Stop | Out-Null
           try {
-            Copy-Item -LiteralPath ./native-preview/SecurityContract.exe -Destination $source -ErrorAction Stop
+            Copy-Item -LiteralPath "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" -Destination $source -ErrorAction Stop
             $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=WAC disposable fixture $fixture" -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy NonExportable -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(1) -ErrorAction Stop
             $roots.Open('ReadWrite')
             $rootOpen = $true
@@ -100,7 +95,7 @@ jobs:
             $signed = Set-AuthenticodeSignature -LiteralPath $source -Certificate $cert -HashAlgorithm SHA256 -ErrorAction Stop
             if ($signed.Status -ne 'Valid') { throw "Signing fixture did not verify: $($signed.Status)" }
             $pin = $cert.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)
-            & ./native-preview/SecurityContract.exe --signed-install-fixture $fixture $pin
+            & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --signed-install-fixture $fixture $pin
             if ($LASTEXITCODE -ne 0) { throw 'Signed installation fixture failed' }
           } finally {
             if ($cert) {

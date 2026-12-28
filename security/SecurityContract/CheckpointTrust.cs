@@ -42,6 +42,19 @@ internal static class CheckpointTrust
         catch (Exception ex) when (ex is FormatException or JsonException) { return "InvalidJournal"; }
         return "ConsistentOnly";
     }
+
+    internal static Anchor OpenLocalPointer(byte[] key, byte[] checkpoint)
+    {
+        if (key.Length != 32 || checkpoint.Length != 120 ||
+            !CryptographicOperations.FixedTimeEquals(Tag(key, checkpoint[..88]), checkpoint[88..]) ||
+            !CryptographicOperations.FixedTimeEquals(SHA256.HashData(key), checkpoint[56..88]))
+            throw new InvalidDataException("Invalid protected current checkpoint");
+        var id = new Guid(checkpoint[..16]);
+        long sequence = BinaryPrimitives.ReadInt64BigEndian(checkpoint.AsSpan(16, 8));
+        if (id == Guid.Empty || sequence < 1)
+            throw new InvalidDataException("Invalid protected checkpoint identity");
+        return new Anchor(id, sequence, checkpoint[24..56], checkpoint[56..88]);
+    }
     internal static void SelfTest()
     {
         byte[] key = RandomNumberGenerator.GetBytes(32);

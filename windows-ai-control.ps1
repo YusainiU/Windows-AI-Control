@@ -3,8 +3,11 @@
 param([ValidateSet('Menu','Audit','Disable','RemoveApps','RemoveRecall','Restore','Verify','Apply','Backup','Check','EnableMonitoring','DisableMonitoring','ListPolicies','ExportProfile','ImportProfile','ListRestorePoints','NewRestorePoint','DeleteRestorePoint','OpenSystemRestore','ProtectionStatus','PreviewPolicy')][string]$Action='Menu', [string[]]$Feature, [ValidateSet('Recommended','Maximum','Privacy','Custom')][string]$Profile='Recommended', [string]$Backup, [string]$ProfileFile, [string]$OutputDirectory="$env:LOCALAPPDATA\Windows-AI-Control", [switch]$CreateRestorePoint, [string]$RestorePointRecord, [switch]$ConfirmRollbackReuse, [switch]$AllowExperimentalChanges)
 $ErrorActionPreference='Stop'
 $entryScript=$PSCommandPath
-if(Test-Path -LiteralPath (Join-Path $PSScriptRoot '.windows-ai-control-install')){
- if($AllowExperimentalChanges -or $CreateRestorePoint){
+$consumerInstalled=Test-Path -LiteralPath (Join-Path $PSScriptRoot '.windows-ai-control-install')
+if($consumerInstalled){
+ if($AllowExperimentalChanges -or $CreateRestorePoint -or
+    $Action -in @('Apply','Disable','ImportProfile','RemoveApps','RemoveRecall','NewRestorePoint','DeleteRestorePoint') -or
+    ($Action -eq 'Restore' -and !$WhatIfPreference)){
   throw 'The installed consumer app supports audit and preview. Experimental policy and recovery changes are unavailable.'
  }
  $consumerIdentity=[Security.Principal.WindowsIdentity]::GetCurrent()
@@ -13,6 +16,10 @@ if(Test-Path -LiteralPath (Join-Path $PSScriptRoot '.windows-ai-control-install'
    throw 'Close the installed consumer app and open it from your normal Windows account.'
   }
  } finally { $consumerIdentity.Dispose() }
+ if($Action -eq 'Menu'){
+  Write-Host 'Open Windows AI Control from Start for Audit, Preview and reports.'
+  return
+ }
 }
 Import-Module (Join-Path $PSScriptRoot 'modules/PolicyCatalog.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'modules/RegistryValues.psm1') -Force

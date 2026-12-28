@@ -4,7 +4,7 @@
 
 A free, open-source Windows 11 application for inspecting AI and privacy settings and previewing restrictions. No programming experience is needed for normal graphical installation.
 
-> **Protected beta:** Installing this application does not disable AI features. The desktop Apply button is disabled while actual changes and recovery undergo further testing.
+> **Consumer beta.** Audit your settings, preview proposed restrictions, and review reports and manual policy guidance. Apply and Rollback are unavailable.
 
 ## Download and install — step by step
 

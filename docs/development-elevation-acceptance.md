@@ -8,7 +8,7 @@ Build the managed client with `dotnet build security/SecurityContract -c Release
 
 Run `--development-provision` with the signed worker path, signed bootstrap path and reviewed development certificate SHA-256 thumbprint. Provisioning stages both binaries from data streams and publishes a create-only development approval. Use a fresh disposable environment if a previous profile is present. To test the Windows restore-point prerequisite on that desktop, append `--windows-restore-points` during provisioning. That option can create actual Windows restore points. The default uses synthetic evidence.
 
-The development installation and journal use `Program Files\Windows AI Control Development` and `ProgramData\WindowsAIControlDevelopment`. The registry backend writes only below a randomly selected development subtree in HKCU. The production paths and beta installer entry point are separate.
+The development installation uses `Program Files\Windows AI Control Development`, with an Administrator/SYSTEM-only `transaction-storage` directory under it. The registry backend writes only below a randomly selected development subtree in HKCU. The production paths and beta installer entry point are separate.
 
 ## One interactive pass
 

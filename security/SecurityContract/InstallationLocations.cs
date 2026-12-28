@@ -12,7 +12,7 @@ internal static class InstallationLocations
     internal const string ProductDirectory = "Windows AI Control";
     internal const string StorageDirectory = "WindowsAIControl";
     internal const string DevelopmentProductDirectory = "Windows AI Control Development";
-    private const string DevelopmentStorageDirectory = "WindowsAIControlDevelopment";
+    private const string DevelopmentStorageDirectory = "transaction-storage";
     internal const string ExecutableSddl = "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;BU)";
     [DllImport("shell32.dll", ExactSpelling = true)]
     private static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
@@ -45,9 +45,12 @@ internal static class InstallationLocations
 
     internal static InstallationReadiness.DirectoryChain OpenTransactionStorage(bool provision = false, bool development = false)
     {
-        var chain = OpenKnownFolder(ProgramData, allowUnrelatedDirectories: true);
+        var chain = development ? OpenProgramFiles() : OpenKnownFolder(ProgramData, allowUnrelatedDirectories: true);
         try
         {
+            if (development)
+                chain.Retain(RelativeDirectory.OpenExecutableDirectory(chain.Leaf, DevelopmentProductDirectory,
+                    createIfMissing: provision, programFilesParent: true));
             chain.Retain(RelativeDirectory.OpenProtectedStorageDirectory(chain.Leaf,
                 development ? DevelopmentStorageDirectory : StorageDirectory, provision));
             return chain;

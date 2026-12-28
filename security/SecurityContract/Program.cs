@@ -8,6 +8,27 @@ internal static class SecurityContract
 
     internal static string[] ParsePreview(byte[] input) => ParsePolicyRequest(input, "Preview");
 
+    internal sealed record InstalledRequest(string Action, string[] PolicyIds, Guid TransactionId);
+
+    internal static InstalledRequest ParseInstalledRequest(byte[] input)
+    {
+        if (input.Length is 0 or > 8192) throw new FormatException("Request size");
+        using var doc = JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth = 8 });
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("Action", out var action) ||
+            action.ValueKind != JsonValueKind.String)
+            throw new FormatException("Unknown installed operation");
+        switch (action.GetString())
+        {
+            case "Apply": return new("Apply", ParsePolicyRequest(input, "Apply"), Guid.Empty);
+            case "Rollback": return new("Rollback", [], ParseRollback(input));
+            case "RecoveryStatus":
+                ParseRecoveryStatus(input);
+                return new("RecoveryStatus", [], Guid.Empty);
+            default: throw new FormatException("Unknown installed operation");
+        }
+    }
+
     internal static void ParseRecoveryStatus(byte[] input)
     {
         if (input.Length is 0 or > 8192) throw new FormatException("Request size");
@@ -119,15 +140,23 @@ internal static class Program
         Reject("""{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI","NotepadAI"]}""");
         Reject("""{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"],"Path":"HKLM"}""");
         Reject("""[{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}]""");
-        SecurityContract.ParseRecoveryStatus("""{"Schema":1,"Action":"RecoveryStatus"}"""u8.ToArray());
+        var discovery = SecurityContract.ParseInstalledRequest("""{"Schema":1,"Action":"RecoveryStatus"}"""u8.ToArray());
+        var apply = SecurityContract.ParseInstalledRequest("""{"Schema":1,"Action":"Apply","PolicyIds":["NotepadAI"]}"""u8.ToArray());
+        var rollback = SecurityContract.ParseInstalledRequest(
+            """{"Schema":1,"Action":"Rollback","TransactionId":"e63f8868-c8af-4c47-9537-372769ef4542"}"""u8.ToArray());
+        if (discovery.Action != "RecoveryStatus" || !apply.PolicyIds.SequenceEqual(new[] { "NotepadAI" }) ||
+            rollback.TransactionId != Guid.Parse("e63f8868-c8af-4c47-9537-372769ef4542"))
+            throw new Exception("An installed operation lost its scope during parsing");
         foreach (string invalid in new[]
         {
             """{"Schema":1,"Action":"RecoveryStatus","TransactionId":"e63f8868-c8af-4c47-9537-372769ef4542"}""",
             """{"Schema":1,"Schema":1,"Action":"RecoveryStatus"}""",
-            """{"Schema":1,"Action":"Rollback"}"""
+            """{"Schema":1,"Action":"Rollback"}""",
+            """{"Schema":1,"Action":"RecoveryStatus","Action":"Apply","PolicyIds":["NotepadAI"]}""",
+            """{"Schema":1,"Action":"Apply","PolicyIds":["Recall"]}"""
         })
         {
-            try { SecurityContract.ParseRecoveryStatus(System.Text.Encoding.UTF8.GetBytes(invalid)); }
+            try { SecurityContract.ParseInstalledRequest(System.Text.Encoding.UTF8.GetBytes(invalid)); }
             catch (FormatException) { continue; }
             throw new Exception("Unexpected recovery status request accepted");
         }

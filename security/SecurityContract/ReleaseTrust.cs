@@ -184,6 +184,28 @@ internal static class ReleaseTrust
             publisher);
     }
 
+    // The standard-user launcher uses a detached manifest and its independently approved
+    // release identity. The elevated helper separately checks its protected release record.
+    internal static VerifiedRelease OpenLaunchRelease(byte[] payload, byte[] signature, RSA key, byte[] pin,
+        long sequence, byte[] digest, PublisherTrust.Pin publisher)
+    {
+        ArgumentNullException.ThrowIfNull(publisher);
+        return OpenLaunchReleaseCore(InstallationLocations.OpenProgramFiles(), payload, signature, key, pin,
+            sequence, digest, publisher);
+    }
+
+    private static VerifiedRelease OpenLaunchReleaseCore(InstallationReadiness.DirectoryChain installation,
+        byte[] payload, byte[] signature, RSA key, byte[] pin, long sequence, byte[] digest, PublisherTrust.Pin publisher)
+    {
+        try
+        {
+            digest = (byte[])digest.Clone();
+            RequireApprovedManifest(payload, signature, key, pin, sequence, digest);
+            return OpenVerifiedSlot(installation, Slot(sequence, digest), digest, publisher);
+        }
+        catch { installation.Dispose(); throw; }
+    }
+
     private static string Slot(long sequence, byte[] digest)
     {
         if (sequence < 1 || digest.Length != 32) throw new InvalidDataException("Invalid independently approved release");
@@ -196,6 +218,14 @@ internal static class ReleaseTrust
     {
         RequireProtectedStorage(storage);
         using var locked = ProtectedStorage.AcquireTransactionLock(storage);
+        var transactionKey = ProtectedStorage.LoadTransactionKey(storage);
+        try
+        {
+            var current = ProtectedStorage.ReadLocalCurrent(storage, transactionKey);
+            if (current.Transaction != Guid.Empty)
+                ProtectedStorage.ReadCheckpoint(storage, transactionKey, current);
+        }
+        finally { CryptographicOperations.ZeroMemory(transactionKey); }
         payload = (byte[])payload.Clone();
         signature = (byte[])signature.Clone();
         digest = (byte[])digest.Clone();
@@ -235,14 +265,20 @@ internal static class ReleaseTrust
             using var record = OpenRecord(storage, name + ".bin");
             var (payload, signature) = ReadRecord(record);
             RequireApprovedManifest(payload, signature, key, pin, sequence, digest);
-            var product = RelativeDirectory.OpenExecutableDirectory(installation.Leaf, InstallationLocations.ProductDirectory);
-            installation.Retain(product);
-            var slot = RelativeDirectory.OpenExecutableDirectory(product, name);
-            installation.Retain(slot);
-            return new VerifiedRelease(OpenCheckedExecutable(slot, digest, publisher, executableAcl: true,
-                cacheOnly: true), installation);
+            return OpenVerifiedSlot(installation, name, digest, publisher);
         }
         catch { installation.Dispose(); throw; }
+    }
+
+    private static VerifiedRelease OpenVerifiedSlot(InstallationReadiness.DirectoryChain installation,
+        string name, byte[] digest, PublisherTrust.Pin? publisher)
+    {
+        var product = RelativeDirectory.OpenExecutableDirectory(installation.Leaf, InstallationLocations.ProductDirectory);
+        installation.Retain(product);
+        var slot = RelativeDirectory.OpenExecutableDirectory(product, name);
+        installation.Retain(slot);
+        return new VerifiedRelease(OpenCheckedExecutable(slot, digest, publisher, executableAcl: true,
+            cacheOnly: true), installation);
     }
 
     private static void RequireApprovedManifest(byte[] payload, byte[] signature, RSA key, byte[] pin,
@@ -285,6 +321,15 @@ internal static class ReleaseTrust
         }
         try
         {
+            try
+            {
+                Stage(initial, 1, initialDigest);
+                throw new InvalidOperationException("A release was staged without provisioned transaction storage");
+            }
+            catch (IOException) { }
+            if (Directory.Exists(product))
+                throw new IOException("Staging altered the installation before validating transaction storage");
+            ProtectedStorage.ProvisionTransactionRecords(storage);
             Stage(initial, 1, initialDigest);
             Check(1, initialDigest, initial[0]);
             try
@@ -319,6 +364,8 @@ internal static class ReleaseTrust
             }
             if (Directory.Exists(product)) Directory.Delete(product);
             File.Delete(Path.Combine(root.FullName, ProtectedStorage.TransactionLockFile));
+            File.Delete(Path.Combine(root.FullName, ProtectedStorage.TransactionKeyFile));
+            File.Delete(Path.Combine(root.FullName, ProtectedStorage.CurrentCheckpointFile));
         }
         Console.WriteLine("Protected side-by-side installation and interrupted publication recovery passed");
     }
@@ -368,7 +415,17 @@ internal static class ReleaseTrust
             using (var anchor = OpenRoot())
                 StageInstalledReleaseCore(storage, anchor, source, manifest, signature, signer, pin, 1, digest,
                     publisher, programFilesParent: true);
-            using var verified = OpenInstalledReleaseCore(storage, OpenRoot(), signer, pin, 1, digest, publisher);
+            try
+            {
+                using var wrongRelease = OpenLaunchReleaseCore(OpenRoot(), manifest, signature, signer, pin, 2, digest, publisher);
+                throw new InvalidOperationException("The launcher accepted a stale signed manifest");
+            }
+            catch (InvalidDataException) { }
+            using var verified = OpenLaunchReleaseCore(OpenRoot(), manifest, signature, signer, pin, 1, digest, publisher);
+            using var installed = OpenInstalledReleaseCore(storage, OpenRoot(), signer, pin, 1, digest, publisher);
+            if (BoundaryFixture.Inspect(installed.Executable.SafeFileHandle) !=
+                BoundaryFixture.Inspect(verified.Executable.SafeFileHandle))
+                throw new IOException("The launcher and protected release record selected different files");
             var invocation = Guid.NewGuid();
             var info = ProtectedInstallation.VerifiedStartInfo(verified);
             info.ArgumentList.Add("--preview-pipe-fixture");

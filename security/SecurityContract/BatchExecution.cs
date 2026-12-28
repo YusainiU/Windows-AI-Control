@@ -64,23 +64,26 @@ internal static class BatchExecution
         public bool CompareAndWrite(string id, int? expected, int? value) => store.CompareAndWrite(id, expected, value);
     }
 
-    // The activated launcher must supply independently provisioned release approval.
+    // The activated helper obtains release approval from independently provisioned trust.
     // Program dispatch remains disabled until signing and interactive acceptance are complete.
-    internal static async Task RunInstalledOperationAsync(Guid invocation, uint callerPid, string action,
+    internal static async Task RunInstalledOperationAsync(Guid invocation, uint callerPid,
         RSA manifestKey, byte[] manifestPin, long releaseSequence, byte[] releaseDigest, PublisherTrust.Pin publisher)
     {
-        if (action is not ("Apply" or "Rollback" or "RecoveryStatus")) throw new ArgumentException("Unknown operation");
         using var storage = InstallationLocations.OpenTransactionStorage();
         using var approval = ReleaseTrust.OpenInstalledRelease(storage.Leaf, manifestKey, manifestPin,
             releaseSequence, releaseDigest, publisher);
         using var process = System.Diagnostics.Process.GetCurrentProcess();
         ProtectedInstallation.BindProcessImage(process.SafeHandle, approval.Executable.SafeFileHandle);
         using var channel = OperationPipe.Listen(invocation, callerPid);
+        var (caller, peer, payload) = await channel.ReceiveAsync().ConfigureAwait(false);
+        var request = SecurityContract.ParseInstalledRequest(payload);
+        string action = request.Action;
         OperationResult reply;
         Result? lastCommitted = null;
         byte[] key = [];
         try
         {
+            channel.RequireAuthorizedClient();
             key = ProtectedStorage.LoadTransactionKey(storage.Leaf);
             using var machine = Microsoft.Win32.RegistryKey.OpenBaseKey(
                 Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64);
@@ -99,8 +102,6 @@ internal static class BatchExecution
             var consent = new OperationConsent();
             if (action == "RecoveryStatus")
             {
-                var (caller, _, payload) = await channel.ReceiveAsync().ConfigureAwait(false);
-                SecurityContract.ParseRecoveryStatus(payload);
                 using var transactionLock = ProtectedStorage.AcquireTransactionLock(storage.Leaf);
                 channel.RequireAuthorizedClient();
                 var current = ProtectedStorage.ReadLocalCurrent(storage.Leaf, key);
@@ -109,7 +110,7 @@ internal static class BatchExecution
             }
             else if (action == "Apply")
             {
-                reply = await consent.ApplyInteractiveAsync(channel, storage.Leaf,
+                reply = consent.ApplyInteractive(channel, storage.Leaf, caller, peer, request.PolicyIds,
                     () => ProtectedStorage.SequenceForNewTransaction(storage.Leaf, key), (transaction, owner, plan, point, sequence) =>
                 {
                     if (plan.All(row => row.Status == "NoChange"))
@@ -121,11 +122,11 @@ internal static class BatchExecution
                         previousSequence: sequence, transaction: transaction, point: point);
                     string status = result.Status == "Verified" ? "Applied" : result.Status;
                     return DescribeResult(action, status, key, result);
-                }).ConfigureAwait(false);
+                });
             }
             else
             {
-                reply = await consent.RollbackInteractiveAsync(channel, storage.Leaf,
+                reply = consent.RollbackInteractive(channel, storage.Leaf, caller, peer, request.TransactionId,
                     transaction => ReadRollbackPlan(store, key, LoadCurrent(), transaction), plan =>
                     {
                         var current = LoadCurrent();
@@ -133,7 +134,7 @@ internal static class BatchExecution
                         string status = decisions.Contains("RecoveryRequired") ? "RecoveryRequired" :
                             decisions.Contains("Conflict") ? "Conflict" : decisions.Length == 0 ? "NoChange" : "RolledBack";
                         return DescribeResult(action, status, key, LoadCurrent());
-                    }).ConfigureAwait(false);
+                    });
             }
         }
         catch (OperationConsent.DeclinedException) { reply = new(action, "Cancelled", null, []); }

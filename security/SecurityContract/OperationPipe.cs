@@ -39,6 +39,12 @@ internal sealed class OperationPipe : IDisposable
     private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint pid);
 
     [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PeekNamedPipe(SafePipeHandle pipe, IntPtr buffer, uint bufferSize, IntPtr bytesRead,
+        out uint bytesAvailable, IntPtr bytesLeftInMessage);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
     private static extern uint GetProcessId(SafeProcessHandle process);
 
     private static string Name(Guid invocation) => invocation == Guid.Empty
@@ -66,6 +72,7 @@ internal sealed class OperationPipe : IDisposable
         using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
         using var pipe = Create(invocation, pid, WindowsCaller.Read(identity));
         var request = pipe.ReceiveAsync().GetAwaiter().GetResult();
+        pipe.RequireAuthorizedClient();
         pipe.ReplyAsync(TransactionEngine.Plan(request.Payload)).GetAwaiter().GetResult();
         return 0;
     }
@@ -136,6 +143,10 @@ internal sealed class OperationPipe : IDisposable
     {
         if (!authenticated) throw new UnauthorizedAccessException("The operation client was not authenticated");
         RequireClientProcess();
+        if (!PeekNamedPipe(server.SafePipeHandle, IntPtr.Zero, 0, IntPtr.Zero, out uint available, IntPtr.Zero))
+            throw new UnauthorizedAccessException("The authenticated operation pipe is unavailable");
+        if (available != 0)
+            throw new UnauthorizedAccessException("Only one operation request is allowed per invocation");
     }
 
     internal static Task<byte[]> ExchangeVerifiedAsync(Guid invocation, SafeProcessHandle launchedHelper,
@@ -242,6 +253,32 @@ internal sealed class OperationPipe : IDisposable
         client.Write(request);
         Reject<UnauthorizedAccessException>(() => denied.GetAwaiter().GetResult());
         Reject<InvalidOperationException>(() => rejectedPipe.ReplyAsync(response).GetAwaiter().GetResult());
+
+        Guid repeatedRequest = Guid.NewGuid();
+        using var singleRequestPipe = Create(repeatedRequest, (uint)process.Id, caller);
+        using (var singleRequestClient = new NamedPipeClientStream(".", Name(repeatedRequest), PipeDirection.InOut,
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Identification))
+        {
+            var acceptedRequest = singleRequestPipe.ReceiveAsync();
+            singleRequestClient.Connect((int)ConnectTimeout.TotalMilliseconds);
+            singleRequestClient.Write(request);
+            acceptedRequest.GetAwaiter().GetResult();
+            singleRequestPipe.RequireAuthorizedClient();
+            singleRequestClient.Write(request);
+            Reject<UnauthorizedAccessException>(singleRequestPipe.RequireAuthorizedClient);
+        }
+
+        Guid abandonedRequest = Guid.NewGuid();
+        using var abandonedPipe = Create(abandonedRequest, (uint)process.Id, caller);
+        using (var abandonedClient = new NamedPipeClientStream(".", Name(abandonedRequest), PipeDirection.InOut,
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Identification))
+        {
+            var acceptedRequest = abandonedPipe.ReceiveAsync();
+            abandonedClient.Connect((int)ConnectTimeout.TotalMilliseconds);
+            abandonedClient.Write(request);
+            acceptedRequest.GetAwaiter().GetResult();
+        }
+        Reject<UnauthorizedAccessException>(abandonedPipe.RequireAuthorizedClient);
         Console.WriteLine("Bounded local operation pipe and Windows token checks passed");
     }
 }

@@ -19,13 +19,12 @@ internal sealed class OperationConsent
     private static extern int MessageBoxW(IntPtr window, string text, string caption, uint flags);
 
 #if !CONSUMER_PREVIEW
-    internal async Task<TResult> ApplyInteractiveAsync<TResult>(OperationPipe channel, SafeFileHandle storage,
+    internal TResult ApplyInteractive<TResult>(OperationPipe channel, SafeFileHandle storage,
+        Caller initiator, Caller peer, string[] ids,
         Func<long> sequenceForNewTransaction,
         Func<Guid, Caller, IReadOnlyList<TransactionEngine.Row>, RestorePointPrerequisite.Point?, long, TResult> execute)
     {
-        var (initiator, peer, payload) = await channel.ReceiveAsync().ConfigureAwait(false);
         RequireInteractiveInitiator(initiator);
-        string[] ids = SecurityContract.ParsePolicyRequest(payload, "Apply");
         TransactionEngine.Row[] ReadPlan()
         {
             if (PolicyCompatibility.Inspect(ids).Any(row => row.Status != "DocumentedMinimumsMet"))
@@ -46,20 +45,19 @@ internal sealed class OperationConsent
                 bool hasChanges = plan.Any(row => row.Status != "NoChange");
                 long sequence = hasChanges ? sequenceForNewTransaction() : 0;
                 var point = hasChanges ? RestorePointPrerequisite.CreateAndVerify(transaction) : null;
-                RequireInteractiveInitiator(initiator);
-                channel.RequireAuthorizedClient();
                 if (!plan.SequenceEqual(ReadPlan()))
                     throw new InvalidOperationException("The operation plan changed while checking recovery prerequisites");
+                RequireInteractiveInitiator(initiator);
+                channel.RequireAuthorizedClient();
                 return execute(transaction, initiator, plan, point, sequence);
             });
     }
 
-    internal async Task<TResult> RollbackInteractiveAsync<TResult>(OperationPipe channel, SafeFileHandle storage,
+    internal TResult RollbackInteractive<TResult>(OperationPipe channel, SafeFileHandle storage,
+        Caller initiator, Caller peer, Guid transaction,
         Func<Guid, RollbackPlan> readPlan, Func<RollbackPlan, TResult> execute)
     {
-        var (initiator, peer, payload) = await channel.ReceiveAsync().ConfigureAwait(false);
         RequireInteractiveInitiator(initiator);
-        Guid transaction = SecurityContract.ParseRollback(payload);
         return Rollback(initiator, peer, transaction, readPlan, plan => ConfirmInHelper(DescribeRollback(plan)),
             () => ProtectedStorage.AcquireTransactionLock(storage), plan =>
             {

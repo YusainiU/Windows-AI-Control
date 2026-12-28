@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
@@ -118,7 +119,9 @@ internal static class WindowsCaller
             throw new UnauthorizedAccessException("Start development operations from the limited token of an interactive administrator account");
     }
 
-    private static T Query<T>(SafeAccessTokenHandle token, int informationClass) where T : struct
+    private static T Query<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors |
+        DynamicallyAccessedMemberTypes.NonPublicConstructors)] T>(SafeAccessTokenHandle token, int informationClass)
+        where T : struct
     {
         uint size = (uint)Marshal.SizeOf<T>();
         IntPtr buffer = Marshal.AllocHGlobal((int)size);

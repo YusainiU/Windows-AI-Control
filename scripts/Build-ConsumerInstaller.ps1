@@ -51,14 +51,23 @@ foreach($mode in @('--self-test','--registry-fixture-test','--protected-storage-
 }
 $nativeHash=(Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash
 Assert-ControlTree $stage
-& $compilerPath "/O$out" (Join-Path $stage 'installer/Windows-AI-Control.iss')
+& $compilerPath "/O$out" (Join-Path $stage 'installer/Windows-AI-Control.iss') |
+ Tee-Object -Variable compilerLog | Out-Host
 if($LASTEXITCODE -ne 0){throw 'Installer compilation failed.'}
+$compilerBanner=[regex]::Match(($compilerLog -join "`n"),'(?m)^Compiler engine version: Inno Setup (\S+)')
+if(!$compilerBanner.Success){throw 'Compiler did not report its engine version.'}
 $file=Join-Path $out 'Windows-AI-Control-Setup.exe'
+foreach($binary in @($file,$helper)){
+ $versionInfo=(Get-Item -LiteralPath $binary).VersionInfo
+ if($versionInfo.FileVersion.Trim() -cne $fileVersion -or $versionInfo.ProductVersion.Trim() -cne $version){
+  throw "Version mismatch in $binary"
+ }
+}
 $installerSigning=(Get-AuthenticodeSignature -LiteralPath $file).Status.ToString()
 $previewSigning=(Get-AuthenticodeSignature -LiteralPath $helper).Status.ToString()
 if($installerSigning -ne 'NotSigned' -or $previewSigning -ne 'NotSigned'){throw 'Unexpected signing status for the unsigned review build.'}
 $hash=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  Windows-AI-Control-Setup.exe"|Set-Content -LiteralPath (Join-Path $out 'Windows-AI-Control-Setup.sha256') -Encoding ASCII
-$metadata=[pscustomobject]@{Version=$version;Commit=$commit;Installer='Windows-AI-Control-Setup.exe';SHA256=$hash;InstallerSignature=$installerSigning;NativePreviewSignature=$previewSigning;NativePreviewSHA256=$nativeHash;NativePreviewRuntime='win-x64';DotNetSdk=(& dotnet --version);CompilerVersion=(Get-Item -LiteralPath $compilerPath).VersionInfo.FileVersion;CompilerSHA256=$ExpectedCompilerSHA256}
+$metadata=[pscustomobject]@{Version=$version;Commit=$commit;Installer='Windows-AI-Control-Setup.exe';SHA256=$hash;InstallerSignature=$installerSigning;NativePreviewSignature=$previewSigning;NativePreviewSHA256=$nativeHash;NativePreviewRuntime='win-x64';DotNetSdk=(& dotnet --version);CompilerVersion=$compilerBanner.Groups[1].Value;CompilerSHA256=$ExpectedCompilerSHA256}
 $metadata|ConvertTo-Json|Set-Content -LiteralPath (Join-Path $out 'build-metadata.json') -Encoding UTF8
 $metadata

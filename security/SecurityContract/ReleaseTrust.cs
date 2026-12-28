@@ -408,6 +408,8 @@ internal static class ReleaseTrust
             {
                 File.Delete(Path.Combine(storagePath, slot + ".bin"));
                 File.Delete(Path.Combine(storagePath, ProtectedStorage.TransactionLockFile));
+                File.Delete(Path.Combine(storagePath, ProtectedStorage.TransactionKeyFile));
+                File.Delete(Path.Combine(storagePath, ProtectedStorage.CurrentCheckpointFile));
                 Directory.Delete(storagePath);
             }
             root.Delete();

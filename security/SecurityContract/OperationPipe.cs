@@ -13,6 +13,8 @@ internal sealed class OperationPipe : IDisposable
     private readonly NamedPipeServerStream server;
     private readonly OperationConsent.Caller initiator;
     private readonly uint initiatingPid;
+    private readonly SafeProcessHandle initiatingProcess;
+    private readonly bool requireLimited;
     private int received, replied;
     private bool authenticated;
 
@@ -44,7 +46,14 @@ internal sealed class OperationPipe : IDisposable
         : $"WindowsAIControl-{invocation:N}";
 
     internal static OperationPipe Listen(Guid invocation, uint initiatingPid) =>
-        new(invocation, initiatingPid, WindowsCaller.ExpectedInitiator());
+        Create(invocation, initiatingPid, WindowsCaller.ExpectedInitiator(), requireLimited: true);
+
+    private static OperationPipe Create(Guid invocation, uint pid, OperationConsent.Caller caller, bool requireLimited = false)
+    {
+        var process = WindowsCaller.OpenInitiatingProcess(pid);
+        try { return new OperationPipe(invocation, pid, caller, process, requireLimited); }
+        catch { process.Dispose(); throw; }
+    }
 
     // The signed CI fixture shares a process token with its launcher. The production
     // listener above still requires an interactive linked UAC token.
@@ -55,17 +64,19 @@ internal sealed class OperationPipe : IDisposable
                 System.Globalization.CultureInfo.InvariantCulture, out uint pid) || pid == 0)
             return 2;
         using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
-        using var pipe = new OperationPipe(invocation, pid, WindowsCaller.Read(identity));
+        using var pipe = Create(invocation, pid, WindowsCaller.Read(identity));
         var request = pipe.ReceiveAsync().GetAwaiter().GetResult();
         pipe.ReplyAsync(TransactionEngine.Plan(request.Payload)).GetAwaiter().GetResult();
         return 0;
     }
 
-    private OperationPipe(Guid invocation, uint initiatingPid, OperationConsent.Caller initiator)
+    private OperationPipe(Guid invocation, uint initiatingPid, OperationConsent.Caller initiator,
+        SafeProcessHandle initiatingProcess, bool requireLimited)
     {
-        if (initiatingPid == 0) throw new ArgumentException("Initiating process identifier is missing");
         this.initiatingPid = initiatingPid;
         this.initiator = initiator;
+        this.initiatingProcess = initiatingProcess;
+        this.requireLimited = requireLimited;
         // Identify the connected client again from its token before using its request.
         var acl = new RawSecurityDescriptor($"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;{initiator.Sid.Value})");
         var descriptor = new byte[acl.BinaryLength];
@@ -121,6 +132,12 @@ internal sealed class OperationPipe : IDisposable
         await server.WriteAsync(response, timeout.Token).ConfigureAwait(false);
     }
 
+    internal void RequireAuthorizedClient()
+    {
+        if (!authenticated) throw new UnauthorizedAccessException("The operation client was not authenticated");
+        RequireClientProcess();
+    }
+
     internal static Task<byte[]> ExchangeVerifiedAsync(Guid invocation, SafeProcessHandle launchedHelper,
         ReleaseTrust.VerifiedRelease release, ReadOnlyMemory<byte> request, CancellationToken cancellation)
     {
@@ -158,6 +175,8 @@ internal sealed class OperationPipe : IDisposable
     {
         if (!GetNamedPipeClientProcessId(server.SafePipeHandle, out uint pid) || pid != initiatingPid)
             throw new UnauthorizedAccessException("The pipe client is not the initiating process");
+        if (WindowsCaller.ReadInitiatingProcess(initiatingProcess, requireLimited) != initiator)
+            throw new UnauthorizedAccessException("The initiating process token does not match the authorized logon");
     }
 
     private static async Task<byte[]> ReadMessageAsync(PipeStream pipe, CancellationToken cancellation)
@@ -175,7 +194,11 @@ internal sealed class OperationPipe : IDisposable
             throw new InvalidDataException("The operation pipe message is outside the size limit");
     }
 
-    public void Dispose() => server.Dispose();
+    public void Dispose()
+    {
+        try { server.Dispose(); }
+        finally { initiatingProcess.Dispose(); }
+    }
 
     internal static void SelfTest()
     {
@@ -186,13 +209,14 @@ internal sealed class OperationPipe : IDisposable
         using (var ownImage = File.OpenHandle(Environment.ProcessPath ?? throw new IOException("Missing test process image")))
             ProtectedInstallation.BindProcessImage(process.SafeHandle, ownImage);
         Guid invocation = Guid.NewGuid();
-        using var pipe = new OperationPipe(invocation, (uint)process.Id, caller);
+        using var pipe = Create(invocation, (uint)process.Id, caller);
         byte[] request = [1, 2, 3];
         var receive = pipe.ReceiveAsync();
         var exchange = ExchangeAsync(invocation, process.SafeHandle, request, CancellationToken.None);
         var accepted = receive.GetAwaiter().GetResult();
         if (accepted.Initiator != caller || accepted.Peer != caller || !accepted.Payload.SequenceEqual(request))
             throw new InvalidOperationException("The operation pipe did not return the authenticated request");
+        pipe.RequireAuthorizedClient();
         byte[] response = [4, 5, 6];
         pipe.ReplyAsync(response).GetAwaiter().GetResult();
         if (!exchange.GetAwaiter().GetResult().SequenceEqual(response))
@@ -210,7 +234,7 @@ internal sealed class OperationPipe : IDisposable
             new byte[MaxMessageBytes + 1], CancellationToken.None).GetAwaiter().GetResult());
 
         Guid mismatchedLogon = Guid.NewGuid();
-        using var rejectedPipe = new OperationPipe(mismatchedLogon, (uint)process.Id, caller with { LogonId = caller.LogonId ^ 1 });
+        using var rejectedPipe = Create(mismatchedLogon, (uint)process.Id, caller with { LogonId = caller.LogonId ^ 1 });
         using var client = new NamedPipeClientStream(".", Name(mismatchedLogon), PipeDirection.InOut,
             PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
         var denied = rejectedPipe.ReceiveAsync();

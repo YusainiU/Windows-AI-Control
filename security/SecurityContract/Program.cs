@@ -137,6 +137,7 @@ internal static class Program
         TransactionEngine.SelfTest();
         OperationConsent.SelfTest();
         OperationPipe.SelfTest();
+        PolicyCompatibility.SelfTest();
         BatchExecution.SelfTest();
         Console.WriteLine("Security contract self-tests passed (no privileged operations)");
         return 0;

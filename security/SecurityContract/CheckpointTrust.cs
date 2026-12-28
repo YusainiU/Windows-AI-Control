@@ -8,6 +8,14 @@ internal static class CheckpointTrust
     internal sealed record Anchor(Guid Transaction, long Sequence, byte[] Digest, byte[] KeyId);
     private static byte[] Tag(byte[] key, byte[] body) =>
         HMACSHA256.HashData(key, Encoding.UTF8.GetBytes("WindowsAIControl:Checkpoint:v2\0").Concat(body).ToArray());
+
+    internal static byte[] SealEmpty(byte[] key)
+    {
+        if (key.Length != 32) throw new FormatException("Invalid checkpoint key");
+        byte[] body = new byte[88];
+        SHA256.HashData(key).CopyTo(body, 56);
+        return body.Concat(Tag(key, body)).ToArray();
+    }
     internal static byte[] Seal(byte[] key, Guid id, long sequence, byte[] journal)
     {
         if (key.Length != 32 || id == Guid.Empty || sequence < 1 || journal.Length is < 1 or > 100000)
@@ -39,7 +47,7 @@ internal static class CheckpointTrust
             !CryptographicOperations.FixedTimeEquals(SHA256.HashData(journal), anchor.Digest))
             return "IntegrityConflict";
         try { JournalContract.Open(key, journal, anchor.Transaction); }
-        catch (Exception ex) when (ex is FormatException or JsonException) { return "InvalidJournal"; }
+        catch (Exception ex) when (ex is FormatException or JsonException or InvalidDataException) { return "InvalidJournal"; }
         return "ConsistentOnly";
     }
 
@@ -51,6 +59,8 @@ internal static class CheckpointTrust
             throw new InvalidDataException("Invalid protected current checkpoint");
         var id = new Guid(checkpoint[..16]);
         long sequence = BinaryPrimitives.ReadInt64BigEndian(checkpoint.AsSpan(16, 8));
+        if (id == Guid.Empty && sequence == 0 && checkpoint.AsSpan(24, 32).IndexOfAnyExcept((byte)0) == -1)
+            return new Anchor(id, sequence, checkpoint[24..56], checkpoint[56..88]);
         if (id == Guid.Empty || sequence < 1)
             throw new InvalidDataException("Invalid protected checkpoint identity");
         return new Anchor(id, sequence, checkpoint[24..56], checkpoint[56..88]);

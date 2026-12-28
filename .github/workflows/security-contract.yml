@@ -67,6 +67,7 @@ jobs:
           $result = & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --installation-readiness | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $result.Status -cne 'Blocked' -or $result.WriteAllowed -ne $false -or !$result.StorageInspection -or !$result.HelperInspection) { throw 'Readiness contract failed' }
           if ($result.TransactionFreshness.Mode -cne 'ProtectedCheckpoint' -or $result.TransactionFreshness.CoordinatedRestoreMayGoUndetected -ne $true -or !$result.ExecutableAnchor.Status) { throw 'Transaction readiness contract failed' }
+          if (@($result.Compatibility).Count -ne 4 -or @($result.Compatibility | Where-Object { !$_.Status }).Count) { throw 'Compatibility readiness contract failed' }
           $result | Select-Object TransactionFreshness, ExecutableAnchor | ConvertTo-Json -Compress
 
       - name: Protected storage acceptance on disposable runner

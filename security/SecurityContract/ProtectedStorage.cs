@@ -7,6 +7,7 @@ internal static class ProtectedStorage
 {
     internal const string TransactionLockFile = "transaction.lock";
     internal const string CurrentCheckpointFile = "current-checkpoint.bin";
+    internal const string TransactionKeyFile = "key.bin";
     private const int CheckpointLength = 120, MaximumJournalLength = 100000;
 
     internal static string CheckpointName(CheckpointTrust.Anchor anchor)
@@ -66,14 +67,52 @@ internal static class ProtectedStorage
         return CheckpointTrust.OpenLocalPointer(key, pointer);
     }
 
-    // Caller holds the transaction lock. Initialization is create-only and is reserved for
-    // freshly provisioned storage. A missing pointer in existing storage must fail closed.
-    internal static void InitializeLocalCurrent(SafeFileHandle storage, byte[] key,
-        CheckpointTrust.Anchor initial, byte[] journal, byte[] checkpoint)
+    // Only for a new storage directory. An interrupted bootstrap leaves the directory
+    // blocked if the key or authenticated empty checkpoint is missing.
+    internal static void ProvisionTransactionRecords(SafeFileHandle storage)
     {
-        if (initial.Sequence != 1) throw new InvalidDataException("Invalid initial checkpoint");
-        StageCheckpoint(storage, key, initial, journal, checkpoint);
-        RelativeDirectory.PublishProtectedFile(storage, CurrentCheckpointFile, checkpoint);
+        using var gate = AcquireTransactionLock(storage);
+        byte[] key = RandomNumberGenerator.GetBytes(32);
+        try
+        {
+            RelativeDirectory.PublishProtectedFile(storage, TransactionKeyFile,
+                ProtectedData.Protect(key, null, DataProtectionScope.LocalMachine));
+            RelativeDirectory.PublishProtectedFile(storage, CurrentCheckpointFile, CheckpointTrust.SealEmpty(key));
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    internal static byte[] LoadTransactionKey(SafeFileHandle storage)
+    {
+        RequireDirectory(storage);
+        using var handle = RelativeDirectory.OpenFile(storage, TransactionKeyFile);
+        if (!StorageInspection.InspectDescriptor(HandleSecurity.Read(handle, file: true)))
+            throw new UnauthorizedAccessException("Unsafe transaction key permissions");
+        using var stream = new FileStream(handle, FileAccess.Read);
+        if (stream.Length is < 1 or > 16384) throw new InvalidDataException("Invalid transaction key record size");
+        var encrypted = new byte[(int)stream.Length];
+        stream.ReadExactly(encrypted);
+        var key = ProtectedData.Unprotect(encrypted, null, DataProtectionScope.LocalMachine);
+        if (key.Length == 32) return key;
+        CryptographicOperations.ZeroMemory(key);
+        throw new InvalidDataException("Invalid transaction key size");
+    }
+
+    internal static long SequenceForNewTransaction(SafeFileHandle storage, byte[] key)
+    {
+        var current = ReadLocalCurrent(storage, key);
+        if (current.Transaction != Guid.Empty)
+        {
+            var (journal, _) = ReadCheckpoint(storage, key, current);
+            RequireArchivable(key, current, journal);
+        }
+        return current.Sequence;
+    }
+
+    private static void RequireArchivable(byte[] key, CheckpointTrust.Anchor current, byte[] journal)
+    {
+        if (!JournalContract.AllRowsHavePhase(key, journal, current.Transaction, "Prepared", "NoChange", "Restored"))
+            throw new InvalidOperationException("The current transaction still has changes or unresolved recovery");
     }
 
     // Caller holds the transaction lock. Staging alone grants no authority to the new record.
@@ -81,11 +120,21 @@ internal static class ProtectedStorage
         CheckpointTrust.Anchor proposed, byte[] journal, byte[] checkpoint)
     {
         var current = ReadLocalCurrent(storage, key);
-        if (current.Transaction != proposed.Transaction || proposed.Sequence != checked(current.Sequence + 1))
+        if (proposed.Sequence != checked(current.Sequence + 1))
             throw new InvalidDataException("Invalid protected checkpoint transition");
-        ReadCheckpoint(storage, key, current);
         if (CheckpointTrust.Inspect(key, proposed, journal, checkpoint) != "ConsistentOnly")
             throw new InvalidDataException("Invalid proposed checkpoint");
+        bool newTransaction = current.Transaction != proposed.Transaction;
+        if (current.Transaction != Guid.Empty)
+        {
+            var (previousJournal, _) = ReadCheckpoint(storage, key, current);
+            if (JournalContract.IsSimulation(key, previousJournal, current.Transaction) !=
+                JournalContract.IsSimulation(key, journal, proposed.Transaction))
+                throw new InvalidDataException("A checkpoint cannot switch transaction execution modes");
+            if (newTransaction) RequireArchivable(key, current, previousJournal);
+        }
+        if (newTransaction && !JournalContract.AllRowsHavePhase(key, journal, proposed.Transaction, "Prepared"))
+            throw new InvalidDataException("A new transaction must commit its original values before mutation");
         bool staged;
         using (var existing = RelativeDirectory.OpenFileIfPresent(storage, CheckpointName(proposed)))
             staged = existing is not null;

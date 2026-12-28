@@ -116,6 +116,7 @@ internal static class InstallationLocations
                 StorageInspection = InspectPath(paths.Storage), HelperInspection = InspectPath(paths.Helper),
                 ExecutableAnchor = InspectExecutableRoot(),
                 TransactionFreshness = new { Mode = "ProtectedCheckpoint", CoordinatedRestoreMayGoUndetected = true },
+                Compatibility = PolicyCompatibility.Inspect(["NotepadAI", "PaintCreator", "PaintCocreator", "PaintGenerativeFill"]),
                 Blockers = new[] { "TrustedRootNotEstablished", "PublisherTrustNotConfigured",
                     "ProtectedProvisioningNotVerified" } }));
             return 0;

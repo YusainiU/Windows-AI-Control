@@ -2,41 +2,45 @@
 
 This checklist is for the unsigned, unpublished Windows AI Control **0.1.0-beta.3** review installer. Leave Windows security controls enabled. If Windows warns about or blocks Setup, stop and record the message.
 
-## 1. Primary PC checks you can do now
+## 1. Verified preparation for the owner-operated upgrade
 
-These checks read files and settings. They do not start Setup or make changes to your installation.
+The existing installation is **0.1.0-beta.2** at `C:\Users\ASUS\AppData\Local\Windows-AI-Control-App`. Its ownership marker, installed version file, and current-user Installed apps registration agree. No app monitoring task was found. The data folder is `%LOCALAPPDATA%\Windows-AI-Control`. A separate copy of its 147 files, including 138 report files and three registry backup records, was verified file by file in the `beta3-pre-upgrade-data-20261228-124956` folder under `Windows-AI-Control-Releases` in Documents.
 
 - [ ] Open File Explorer, paste the folder below into its address bar, and press Enter. Find `Windows-AI-Control-Setup.exe`, `Windows-AI-Control-Setup.sha256`, and `build-metadata.json`.
 
   ```text
-  C:\Users\ASUS\AppData\Local\Temp\wac-beta3-review-8b45f7144310
+  C:\Users\ASUS\Documents\Windows-AI-Control-Releases\beta3-review-8b45f7144310
   ```
 
 - [ ] Open PowerShell from Start as your normal user. Paste the command below. Compare the full value in the **Hash** column with the expected value and with the first value in the `.sha256` file. If any differ, stop.
 
   ```powershell
-  Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Users\ASUS\AppData\Local\Temp\wac-beta3-review-8b45f7144310\Windows-AI-Control-Setup.exe'
+  Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Users\ASUS\Documents\Windows-AI-Control-Releases\beta3-review-8b45f7144310\Windows-AI-Control-Setup.exe'
   ```
 
   Expected SHA-256 is `53f7b3d08969aff539b1d46a2f21e129d87f4f669f848cca1561ca71ae46c25e`.
 
 - [ ] Open `build-metadata.json` in Notepad. Check that **Version** is `0.1.0-beta.3`, **Commit** is `8b45f7144310686849f284aeefca028de719f066`, **SHA256** matches, and **InstallerSignature** says `NotSigned`. The existing file was built with .NET SDK `10.0.405` and Inno Setup `7.1.1`. GitHub checked the same source commit with its own compiler. Compare the hash against the metadata for the local file. [Source commit](https://github.com/YusainiU/Windows-AI-Control/commit/8b45f7144310686849f284aeefca028de719f066)
-- [ ] If Windows AI Control is already installed, you can open it normally and check **About**, view an existing report, or use **Audit** and **Preview**. These are safe checks of that installed version. Generating a report writes a new local report. Record the version you saw. If the app is absent or a different version, leave beta.3 runtime acceptance open.
+The checked EXE manifest requests normal-user execution. The exact native preview payload rejected Apply, Rollback and privileged fixture commands. The installed PowerShell entry point rejects experimental policy and recovery changes, and the desktop disables Apply and actual rollback. Leave those blocked controls alone during acceptance.
 
-Primary-PC installation, update and uninstall require explicit owner approval. Keep clean-start, upgrade and removal acceptance on a disposable desktop so existing files and registration can be compared against a known starting state.
+## 2. One upgrade pass on the primary PC
 
-## 2. Disposable Windows 11 desktop
+- [ ] **Before Setup.** Check that Office opens with your existing sign-in if you use it. Note anything about Windows Security, Windows Update, Search, WSL or ordinary apps that already differs from normal. Close Windows AI Control.
+- [ ] **Upgrade.** Open the verified EXE from File Explorer by double-clicking it normally. If Windows warns about or blocks the file, or if it requests administrator approval or credentials, stop and record the message. If Setup opens normally, continue to **Install** and choose **Yes** at the update prompt. If an update is not offered or Setup reports an error, stop and record what you saw.
+- [ ] **Launch and check the version.** Open **Windows AI Control** from Start. Check the version in the app header or **About** and in **Settings → Apps → Installed apps**. Both should show `0.1.0-beta.3`. Confirm visually that **Apply changes** and the actual rollback control are unavailable. **Preview registry rollback** is a read-only control.
+- [ ] **Run one audit and one preview.** Select **AI and privacy scan** in **Start here**. Open the HTML report from **Operation results** and check that a new report appears under **Reports**. Select a policy and read its **Selected policy details**, including compatibility and reference. Then use **Policies → Preview changes** and check that the results describe proposed changes. Leave Windows settings as they are.
+- [ ] **Check preservation.** Open one older report and check that **Recovery** still lists the existing backups. Verify that the app data folder and the separate pre-upgrade copy remain available. Setup retains the old app in a separate `Windows-AI-Control-App.previous-…` folder. Leave all retained copies in place.
+- [ ] **Check normal use.** Open Office with its existing sign-in, if available, and use Search and your usual apps normally. Check Windows Security, Windows Update and WSL if they are part of your normal use. Observe their status and skip any changes or recovery actions.
+
+Report the version and any failed or skipped bullet. A successful pass covers an owner-operated, standard-user beta.2-to-beta.3 upgrade and the read-only features observed on this PC. Fresh install, cancellation, uninstall, destructive recovery, and effective production policy enforcement remain separate acceptance items.
+
+## 3. Remaining disposable desktop checks
 
 Use an x64-compatible Windows 11 desktop and a normal user account. Record the Windows edition and build from **Settings → System → About**. Copy the installer, checksum and metadata together and repeat the hash check inside the test environment.
 
-- [ ] **Record the starting state.** Check **Settings → Apps → Installed apps** and record any Windows AI Control entry. Note which of Office, Defender, Windows Update, Windows Search, WSL and your ordinary apps are available. Observe their existing state and leave their settings in place.
-- [ ] **Cancel fresh Setup.** On a clean user profile, open Setup normally. Choose **Cancel** before clicking **Install**, then confirm exit. Check that no app entry or Start shortcut appeared.
-- [ ] **Install and open.** Start Setup again and complete installation. Stop if Windows requests administrator credentials. Open **Windows AI Control** from Start and check **About** and **Installed apps** for `0.1.0-beta.3`. Check that Apply and actual rollback are unavailable.
-- [ ] **Audit and Preview.** On **Start here**, click **AI and privacy scan** and wait for results. In **Policies**, choose a profile or select a single policy, then click **Preview changes**. Verify that the results describe proposed changes and that a second audit shows the same settings for the selected policies.
-- [ ] **Reports and manual guidance.** Open the HTML report from **Operation results** and find the saved report in **Reports**. Select a policy in the result grid and inspect **Selected policy details** for the compatibility note and reference. Read the guidance without changing settings. Save one disposable report and, if available, one application backup to check after maintenance.
-- [ ] **Decline and complete an update.** Close the app. If a previously verified beta.2 is available, use a separate disposable profile with that version installed. Otherwise, use the installed beta.3 to exercise same-version replacement. In Setup, choose **No** at the update prompt, then exit. Confirm the installed version and saved report are unchanged. Run Setup again and accept the update. Verify the version, the retained previous app folder beside `%LOCALAPPDATA%\Windows-AI-Control-App`, and access to the saved report and backup. Mark the beta.2-to-beta.3 upgrade open if you only exercised same-version replacement.
-- [ ] **Cancel and complete uninstall.** Close the app. In **Settings → Apps → Installed apps**, select **Windows AI Control → Uninstall**. First decline removal and confirm the app still opens. Then repeat and confirm removal. Check that the Installed apps entry and owned shortcuts disappear. Confirm that the report and backup are still available under your local application data.
-- [ ] **Check Windows functionality.** Compare Windows Security, Windows Update, Search, and normal app launch with the starting state. Where Office and WSL already exist, confirm Office opens with the existing sign-in and the usual WSL distribution launches. Leave services, policies, firewalls and accounts as they were. Mark unavailable checks as pending.
+- [ ] **Fresh Setup and cancellation.** In a clean profile, first cancel before clicking **Install** and check that no app entry or shortcut appeared. Then complete fresh Setup and confirm that the Start shortcut opens beta.3 and Installed apps shows it.
+- [ ] **Declined update.** With beta.3 installed, run Setup and choose **No** at the update prompt. Exit and confirm that the installed version and a saved report are unchanged.
+- [ ] **Cancelled and completed removal.** Save a disposable report and, if available, a backup. Close the app and choose **Uninstall** in Installed apps. First decline and confirm the app still opens. Then confirm removal and check the owned shortcuts and registration disappear while the report and backup remain.
 
 Record each check as **Pass**, **Fail**, or **Pending**, along with the edition, build, hash, and any message shown. A Windows security block leaves the affected steps pending.
 

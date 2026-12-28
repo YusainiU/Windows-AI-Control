@@ -488,7 +488,24 @@ $window.FindName('NativeReadiness').Add_Click({Invoke-UiSafe {
  if($desktopAdmin){throw 'Use the standard-user desktop.'}
  if($script:worker){throw 'Wait for the current operation to finish.'}
  $report=& (Join-Path $PSScriptRoot 'scripts/Get-NativeReadiness.ps1')
- $window.FindName('NativeReadinessText').Text=($report|ConvertTo-Json -Depth 6)
+ $lines=@('Apply and Rollback are blocked.')
+ if($report.PSObject.Properties['Compatibility']){
+  $lines+=@(foreach($item in $report.Compatibility){
+   $reason=switch -CaseSensitive ($item.Status){
+    'DocumentedMinimumsMet' {'Meets the documented minimums. Effective enforcement still needs verification.'}
+    'EditionUnverified' {'This Windows edition has no verified support.'}
+    'WindowsBuildUnsupported' {'This Windows build is below the documented minimum.'}
+    'WindowsUpdateRequired' {'A supported Windows update level could not be verified.'}
+    'ApplicationVersionUnavailable' {'The installed app version could not be verified.'}
+    'PaintApplicabilityUnverified' {'Policy behavior for this Paint version still needs verification.'}
+    'NotepadUpdateRequired' {'The installed Notepad version is below the documented minimum.'}
+    default {'Compatibility is unknown.'}
+   }
+   "$(Get-FriendlyPolicyName $item.PolicyId) | $reason"
+  })
+ }
+ $window.FindName('NativeReadinessText').Text=$lines -join [Environment]::NewLine
+ $window.FindName('Results').Text=($report|ConvertTo-Json -Depth 6)
 }})
 $window.FindName('HeaderVersion').Text="$version | Consumer beta"
 $window.FindName('AboutVersion').Text="$version | GPL-3.0"

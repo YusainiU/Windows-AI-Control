@@ -20,12 +20,13 @@ internal static class JournalContract
         using var doc = JsonDocument.Parse(payload, new JsonDocumentOptions { MaxDepth = 8 });
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("Schema", out var schema) ||
-            schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out int n) || n is not (1 or 2))
+            schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out int n) || n is not (1 or 2 or 3))
             throw new FormatException("Invalid journal schema");
         if (n == 1) Fields(root, "Schema", "Id", "SimulationOnly", "Rows");
         else
         {
-            Fields(root, "Schema", "Id", "SimulationOnly", "Rows", "OwnerSid");
+            if (n == 2) Fields(root, "Schema", "Id", "SimulationOnly", "Rows", "OwnerSid");
+            else Fields(root, "Schema", "Id", "SimulationOnly", "Rows", "OwnerSid", "RecoveryPoint");
             var sid = Str(root.GetProperty("OwnerSid"));
             try
             {
@@ -34,9 +35,12 @@ internal static class JournalContract
             }
             catch (ArgumentException ex) { throw new FormatException("Invalid journal owner", ex); }
         }
+        var mode = root.GetProperty("SimulationOnly").ValueKind;
         if (!Guid.TryParseExact(Str(root.GetProperty("Id")), "D", out var id) || id != expected ||
-            root.GetProperty("SimulationOnly").ValueKind != JsonValueKind.True)
+            (mode != JsonValueKind.True && (n != 3 || mode != JsonValueKind.False)))
             throw new FormatException("Invalid identity");
+        if (n == 3)
+            RestorePointPrerequisite.Validate(ReadPoint(root.GetProperty("RecoveryPoint")), expected);
         var rows = root.GetProperty("Rows");
         if (rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() is < 1 or > 4)
             throw new FormatException("Invalid rows");
@@ -72,6 +76,15 @@ internal static class JournalContract
             if (phase is "Prepared" or "IntentRecorded") pending = true;
         }
     }
+
+    internal static RestorePointPrerequisite.Point ReadPoint(JsonElement value)
+    {
+        Fields(value, "Sequence", "Description", "CreationTime");
+        var sequence = value.GetProperty("Sequence");
+        if (sequence.ValueKind != JsonValueKind.Number || !sequence.TryGetUInt32(out uint number))
+            throw new FormatException("Invalid restore-point sequence");
+        return new(number, Str(value.GetProperty("Description")), Str(value.GetProperty("CreationTime")));
+    }
     // Domain separation prevents reuse of a preview authentication tag.
     private static byte[] TaggedPayload(byte[] payload) =>
         System.Text.Encoding.UTF8.GetBytes("WindowsAIControl:SimulationJournal:v1\0").Concat(payload).ToArray();
@@ -91,6 +104,19 @@ internal static class JournalContract
         if (!SecurityContract.Verify(key, TaggedPayload(payload), tag)) throw new FormatException("Authentication failed");
         Validate(payload, id);
         return payload;
+    }
+
+    internal static bool AllRowsHavePhase(byte[] key, byte[] journal, Guid id, params string[] phases)
+    {
+        using var doc = JsonDocument.Parse(Open(key, journal, id));
+        return doc.RootElement.GetProperty("Rows").EnumerateArray().All(
+            row => phases.Contains(row.GetProperty("Phase").GetString(), StringComparer.Ordinal));
+    }
+
+    internal static bool IsSimulation(byte[] key, byte[] journal, Guid id)
+    {
+        using var doc = JsonDocument.Parse(Open(key, journal, id));
+        return doc.RootElement.GetProperty("SimulationOnly").GetBoolean();
     }
     internal static void SelfTest()
     {

@@ -22,6 +22,58 @@ internal static class WindowsCaller
     private static extern bool GetTokenInformation(SafeAccessTokenHandle token, int informationClass,
         IntPtr information, uint length, out uint needed);
 
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint pid);
+
+    [DllImport("advapi32.dll", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenProcessToken(SafeProcessHandle process, uint access, out SafeAccessTokenHandle token);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint WaitForSingleObject(SafeProcessHandle process, uint milliseconds);
+
+    internal static SafeProcessHandle OpenInitiatingProcess(uint pid)
+    {
+        const uint queryLimited = 0x1000, synchronize = 0x100000;
+        if (pid == 0) throw new ArgumentException("Initiating process identifier is missing");
+        var process = OpenProcess(queryLimited | synchronize, false, pid);
+        if (!process.IsInvalid) return process;
+        int error = Marshal.GetLastWin32Error();
+        process.Dispose();
+        throw new Win32Exception(error);
+    }
+
+    internal static void RequireLiveProcess(SafeProcessHandle process)
+    {
+        const uint stillRunning = 258;
+        if (WaitForSingleObject(process, 0) != stillRunning)
+            throw new UnauthorizedAccessException("The initiating process is unavailable");
+    }
+
+    internal static OperationConsent.Caller ReadInitiatingProcess(SafeProcessHandle process, bool requireLimited)
+    {
+        RequireLiveProcess(process);
+        const uint tokenQuery = 8;
+        if (!OpenProcessToken(process, tokenQuery, out var token))
+        {
+            int error = Marshal.GetLastWin32Error();
+            token.Dispose();
+            throw new Win32Exception(error);
+        }
+        using (token)
+        {
+            if (requireLimited && Query<int>(token, ElevationType) != LimitedElevation)
+                throw new UnauthorizedAccessException("The caller does not have a limited UAC token");
+            using var identity = new WindowsIdentity(token.DangerousGetHandle());
+            var caller = Read(identity);
+            RequireLiveProcess(process);
+            return caller;
+        }
+    }
+
     internal static OperationConsent.Caller Read(WindowsIdentity identity)
     {
         var token = identity.AccessToken;

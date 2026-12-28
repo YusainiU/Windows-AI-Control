@@ -101,7 +101,8 @@ internal static class RelativeDirectory
                 allowUnrelatedDirectories: true);
             try
             {
-                using var gate = CreateProtectedFile(directory, ProtectedStorage.TransactionLockFile);
+                CreateProtectedFile(directory, ProtectedStorage.TransactionLockFile).Dispose();
+                ProtectedStorage.ProvisionTransactionRecords(directory);
                 return directory;
             }
             catch { directory.Dispose(); throw; }

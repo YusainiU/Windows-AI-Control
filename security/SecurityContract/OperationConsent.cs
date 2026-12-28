@@ -10,28 +10,44 @@ internal sealed class OperationConsent
     internal sealed record Caller(SecurityIdentifier Sid, int SessionId, long LogonId);
     internal sealed record RollbackRow(string PolicyId, int? Current, int? Original, string Status);
     internal sealed record RollbackPlan(Guid Transaction, long Sequence, string Digest, string OwnerSid,
-        IReadOnlyList<RollbackRow> Rows);
+        IReadOnlyList<RollbackRow> Rows, RestorePointPrerequisite.Point? RecoveryPoint = null);
     private int used;
 
     [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int MessageBoxW(IntPtr window, string text, string caption, uint flags);
 
+#if !CONSUMER_PREVIEW
     internal async Task<TResult> ApplyInteractiveAsync<TResult>(OperationPipe channel, SafeFileHandle storage,
-        Func<IReadOnlyList<TransactionEngine.Row>, TResult> execute)
+        Func<Guid, Caller, IReadOnlyList<TransactionEngine.Row>, RestorePointPrerequisite.Point?, TResult> execute)
     {
         var (initiator, peer, payload) = await channel.ReceiveAsync().ConfigureAwait(false);
         RequireInteractiveInitiator(initiator);
         string[] ids = SecurityContract.ParsePolicyRequest(payload, "Apply");
-        return Apply(initiator, peer, () => ids.Select(id =>
+        TransactionEngine.Row[] ReadPlan()
         {
-            var target = HelperPlan.Resolve(id);
-            return TransactionEngine.Prepare(ReadOnlyRegistry.Read(target), target.Value);
-        }).ToArray(), plan => ConfirmInHelper(DescribePlan(plan)),
+            if (PolicyCompatibility.Inspect(ids).Any(row => row.Status != "DocumentedMinimumsMet"))
+                throw new InvalidOperationException("One or more policies did not meet compatibility prerequisites");
+            return ids.Select(id =>
+            {
+                var target = HelperPlan.Resolve(id);
+                return TransactionEngine.Prepare(ReadOnlyRegistry.Read(target), target.Value);
+            }).ToArray();
+        }
+        return Apply(initiator, peer, ReadPlan,
+            plan => ConfirmInHelper(DescribePlan(plan) + "\n\nA new Windows restore point is required before changing settings."),
             () => ProtectedStorage.AcquireTransactionLock(storage), plan =>
             {
                 RequireInteractiveInitiator(initiator);
-                return execute(plan);
+                channel.RequireAuthorizedClient();
+                var transaction = Guid.NewGuid();
+                var point = plan.Any(row => row.Status != "NoChange")
+                    ? RestorePointPrerequisite.CreateAndVerify(transaction) : null;
+                RequireInteractiveInitiator(initiator);
+                channel.RequireAuthorizedClient();
+                if (!plan.SequenceEqual(ReadPlan()))
+                    throw new InvalidOperationException("The operation plan changed while checking recovery prerequisites");
+                return execute(transaction, initiator, plan, point);
             });
     }
 
@@ -45,6 +61,14 @@ internal sealed class OperationConsent
             () => ProtectedStorage.AcquireTransactionLock(storage), plan =>
             {
                 RequireInteractiveInitiator(initiator);
+                channel.RequireAuthorizedClient();
+                if (plan.Rows.Any(row => row.Status is "WouldRestore" or "WouldDeleteValue"))
+                {
+                    RestorePointPrerequisite.VerifyReuse(plan.RecoveryPoint ??
+                        throw new InvalidOperationException("Rollback requires a verified original restore point"), transaction);
+                    RequireInteractiveInitiator(initiator);
+                    channel.RequireAuthorizedClient();
+                }
                 return execute(plan);
             });
     }
@@ -63,6 +87,7 @@ internal sealed class OperationConsent
             okCancel | warning | defaultCancel | taskModal | foreground);
         return response == 1 && Stopwatch.GetElapsedTime(shown) <= TimeSpan.FromSeconds(90);
     }
+#endif
 
     private static string DescribeRollback(RollbackPlan plan)
     {
@@ -78,7 +103,9 @@ internal sealed class OperationConsent
             };
             return $"HKLM\\{target.Subkey}\\{target.Name}\n  {change}";
         });
-        return $"Roll back these machine-wide registry settings (64-bit view)?\nTransaction {plan.Transaction:D}\n\n" +
+        var recovery = plan.RecoveryPoint is { } point
+            ? FormattableString.Invariant($"\nApprove reusing Windows restore point {point.Sequence} if Windows still verifies it.\n") : "";
+        return $"Roll back these machine-wide registry settings (64-bit view)?\nTransaction {plan.Transaction:D}\n{recovery}\n" +
             string.Join("\n\n", entries);
     }
 

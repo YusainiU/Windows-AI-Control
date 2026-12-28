@@ -1,7 +1,14 @@
 using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 
 internal sealed class PolicyRegistryStore(RegistryKey root)
 {
+    [DllImport("advapi32.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int RegFlushKey(SafeRegistryHandle key);
+
     internal int? Read(string id)
     {
         var target = HelperPlan.Resolve(id);
@@ -28,7 +35,8 @@ internal sealed class PolicyRegistryStore(RegistryKey root)
         if (current.Value == value) return true;
         if (value is int dword) key.SetValue(target.Name, dword, RegistryValueKind.DWord);
         else key.DeleteValue(target.Name, throwOnMissingValue: false);
-        key.Flush();
+        int status = RegFlushKey(key.Handle);
+        if (status != 0) throw new Win32Exception(status, "The policy value could not be flushed");
         return true;
     }
 }

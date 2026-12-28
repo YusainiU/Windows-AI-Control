@@ -6,6 +6,8 @@ Both hosted workflows passed for accepted beta.3 review commit `8b45f71443106868
 
 The revised transaction fixture validates protected checkpoint selection, stages immutable records before publishing the current pointer and persists rollback intent and completion. Its interrupted rollback is a controlled fixture interruption after restoring an isolated registry value. Interactive UAC, approved production provisioning, effective policy enforcement and restore-point prerequisites still require acceptance.
 
+The separate cross-process HKCU fixture now terminates a live worker after the worker reports that it has flushed intent, then reopens its records and verifies recovery. This covers abrupt process termination with isolated data. Power-loss behavior and abrupt termination of the protected production helper remain open.
+
 Verified via GitHub at handover: PowerShell checks and Security contract both completed success. This is workflow-level evidence, not a fresh inspection of every job log. Check workflow definitions and actual logs before relying on specific coverage.
 
 ## Existing evidence

@@ -3,6 +3,7 @@ using System.Text.Json;
 
 internal static class BatchExecution
 {
+    private const string RestartIntentCommitted = "Registry intent committed";
     // Deliberately isolated backend: no live registry writer is reachable.
     private interface IStore
     {
@@ -519,7 +520,7 @@ internal static class BatchExecution
                 stream.Write(ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser));
                 stream.Flush(true);
             }
-            Execute(store, ["NotepadAI", "PaintCreator"], key, 1, record =>
+            var interrupted = Execute(store, ["NotepadAI", "PaintCreator"], key, 1, record =>
             {
                 Persist(root, record);
                 string pending = Path.Combine(root, "anchor.pending");
@@ -530,7 +531,13 @@ internal static class BatchExecution
                 }
                 File.Move(pending, Path.Combine(root, "anchor"), true);
             });
-            return 0;
+            if (interrupted.Status != "IntentRecorded") return 3;
+            Console.WriteLine(RestartIntentCommitted);
+            Console.Out.Flush();
+            // Keep the writer and its registry handles alive until the parent terminates it.
+            // The timeout bounds the fixture if its parent disappears.
+            Thread.Sleep(TimeSpan.FromSeconds(45));
+            return 4;
         }
         finally { CryptographicOperations.ZeroMemory(key); }
     }
@@ -545,15 +552,27 @@ internal static class BatchExecution
         {
             using var store = new RegistryFixture(id);
             store.Write("NotepadAI", 0);
-            var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException()) { UseShellExecute = false };
+            var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath ?? throw new InvalidOperationException())
+            { UseShellExecute = false, RedirectStandardOutput = true };
             if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
                 info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "SecurityContract.dll"));
             info.ArgumentList.Add("--restart-writer-fixture");
             info.ArgumentList.Add(token);
             using (var process = System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException())
             {
-                if (!process.WaitForExit(30000)) { process.Kill(true); process.WaitForExit(); throw new TimeoutException(); }
-                if (process.ExitCode != 0) throw new Exception("Fixture writer failed");
+                try
+                {
+                    var response = process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30))
+                        .GetAwaiter().GetResult();
+                    if (response != RestartIntentCommitted || process.HasExited)
+                        throw new IOException("Fixture writer did not reach its committed intent");
+                    process.Kill();
+                    if (!process.WaitForExit(5000)) throw new TimeoutException("Fixture writer did not terminate");
+                }
+                finally
+                {
+                    if (!process.HasExited) { process.Kill(); process.WaitForExit(); }
+                }
             }
             if (store.Read("NotepadAI") != 1 || store.Read("PaintCreator") is not null)
                 throw new Exception("Unexpected interrupted registry state");
@@ -565,7 +584,7 @@ internal static class BatchExecution
                 var record = Reload(root, key, anchor);
                 if (!Recover(store, key, record, anchor).SequenceEqual(new[] { "OriginalObserved", "Restored" }) ||
                     store.Read("NotepadAI") != 0 || store.Read("PaintCreator") is not null)
-                    throw new Exception("Recovery after writer exit failed");
+                    throw new Exception("Recovery after writer termination failed");
             }
             finally { CryptographicOperations.ZeroMemory(key); }
         }
@@ -575,7 +594,7 @@ internal static class BatchExecution
                 File.Delete(Path.Combine(root, name));
             Directory.Delete(root);
         }
-        Console.WriteLine("Isolated registry recovery after writer exit passed");
+        Console.WriteLine("Isolated registry recovery after abrupt writer termination passed");
     }
     internal static void RegistrySelfTest()
     {

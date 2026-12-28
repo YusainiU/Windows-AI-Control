@@ -5,6 +5,7 @@ $desktopAdmin=([Security.Principal.WindowsPrincipal][Security.Principal.WindowsI
 if($PSVersionTable.PSEdition -ne 'Desktop' -or [Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Launch using Windows PowerShell 5.1 with -STA.'}
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 Import-Module (Join-Path $PSScriptRoot 'modules/PolicyCatalog.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'modules/NativeOperationResults.psm1') -Force
 $catalog=@(Get-ControlPolicy (Join-Path $PSScriptRoot 'config/ai-policies.json'))
 $version=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'VERSION') -Raw).Trim()
 $consumerInstalled=Test-Path -LiteralPath (Join-Path $PSScriptRoot '.windows-ai-control-install')
@@ -450,6 +451,27 @@ $window.FindName('RunCompatibility').Add_Click({Invoke-UiSafe {
  $review=@($rows|Where-Object {$_.State -match 'review|blocked|unavailable'}).Count
  $window.FindName('CompatibilitySummary').Text="$($rows.Count) observations; $review require review or are unavailable. No settings changed."
 }})
+function Show-NativeOperationResult($result){
+ $view=ConvertTo-ControlNativeResult -Result $result
+ $rows=@(foreach($row in $view.Rows){
+  $policy=$catalog|Where-Object {$_.Id -ceq $row.PolicyId}|Select-Object -First 1
+  [pscustomobject]@{
+   FriendlyName=(Get-FriendlyPolicyName $row.PolicyId);Current=$row.Current;Target=$row.Target
+   Outcome=$row.Outcome;Category=$row.Category;Name=$policy.Name;Path=$policy.Path
+   Description='Machine-wide registry setting in the 64-bit view';Compatibility=$policy.Compatibility;Source=$policy.Source
+  }
+ })
+ $script:resultHtml=$null
+ $window.FindName('OpenResult').IsEnabled=$false
+ $window.FindName('ResultTitle').Text=$view.Title
+ $window.FindName('ResultSummary').Text=$view.Summary
+ $window.FindName('ResultWarnings').Text='Registry configuration is not proof of enforcement.'
+ $window.FindName('ResultPolicies').ItemsSource=$rows
+ $window.FindName('Components').ItemsSource=$null
+ $window.FindName('ComponentSummary').Text='No component scan performed.'
+ $window.FindName('Results').Text=($result|ConvertTo-Json -Depth 6)
+ $window.FindName('Tabs').SelectedIndex=4
+}
 $window.FindName('NativePreview').Add_Click({Invoke-UiSafe {
  if($desktopAdmin){throw 'Use the standard-user desktop for native preview.'}
  if($script:worker){throw 'Wait for the current operation to finish.'}
@@ -458,26 +480,7 @@ $window.FindName('NativePreview').Add_Click({Invoke-UiSafe {
  $allowed=@('NotepadAI','PaintCreator','PaintCocreator','PaintGenerativeFill')
  if(!$ids.Count -or @($ids|Where-Object {$_ -cnotin $allowed}).Count){throw 'Select only Notepad AI or the three Paint AI policies.'}
  $result=& (Join-Path $PSScriptRoot 'scripts/Preview-NativeTransaction.ps1') -PolicyId $ids
- $rows=@(foreach($row in $result.Rows){
-  $policy=$catalog|Where-Object {$_.Id -ceq $row.PolicyId}|Select-Object -First 1
-  $outcome=switch($row.Status){
-   'NoChange' {'Already matches the proposed value'}
-   'WouldSet' {'Previewed a different value'}
-   'WouldCreate' {'Previewed a new value'}
-   'Blocked' {'Current value unavailable or unsupported'}
-  }
-  [pscustomobject]@{FriendlyName=(Get-FriendlyPolicyName $row.PolicyId);Current=if($null -eq $row.Before){if($row.Status -eq 'WouldCreate'){'Absent'}else{'Unknown'}}else{[string]$row.Before};Target=$row.Desired;Outcome=$outcome;Category=if($row.Status -eq 'NoChange'){'Match'}elseif($row.Status -eq 'Blocked'){'Review'}else{'Different'};Name=$policy.Name;Path=$policy.Path;Description='Machine-wide registry preview in the 64-bit view';Compatibility=$policy.Compatibility;Source=$policy.Source}
- })
- $script:resultHtml=$null
- $window.FindName('OpenResult').IsEnabled=$false
- $window.FindName('ResultTitle').Text='Native transaction preview'
- $window.FindName('ResultSummary').Text="$($rows.Count) selected policies. No settings changed. Apply remains disabled."
- $window.FindName('ResultWarnings').Text='Registry configuration is not proof of enforcement. Read-only helper; not authorized for changes.'
- $window.FindName('ResultPolicies').ItemsSource=$rows
- $window.FindName('Components').ItemsSource=$null
- $window.FindName('ComponentSummary').Text='No component scan performed.'
- $window.FindName('Results').Text=($result|ConvertTo-Json -Depth 6)
- $window.FindName('Tabs').SelectedIndex=4
+ Show-NativeOperationResult $result
 }})
 $nativeHelper=Join-Path $PSScriptRoot 'security\SecurityContract\bin\Release\net10.0-windows\SecurityContract.exe'
 $packagedNative=Join-Path $PSScriptRoot 'native-preview\SecurityContract.exe'

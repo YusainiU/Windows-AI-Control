@@ -4,6 +4,10 @@
 
 Both hosted workflows passed for accepted beta.3 review commit `8b45f7144310686849f284aeefca028de719f066`. The beta.3 regression suite covers staging, interrupted maintenance and rejection of installed mutation commands. The [owner checklist](beta3-owner-acceptance.md) covers the exact unsigned artifact and the outstanding desktop tests.
 
+For the authorized owner-run upgrade, the installed beta.2 marker and current-user registration were verified. The installer manifest requests normal-user execution, the exact beta.3 checksum matches, and a pre-upgrade copy of all 147 application-data files was verified. Owner-operated upgrade acceptance, fresh install, uninstall and production acceptance are tracked independently.
+
+The protected fixture checks caller-token binding, restore-point identity in the journal, resumption and preservation of the preceding journal when starting a new transaction. Its restore-point evidence is synthetic. The GUI result formatter exercises preview, conflict and recovery states without exposing production controls.
+
 The revised transaction fixture validates protected checkpoint selection, stages immutable records before publishing the current pointer and persists rollback intent and completion. Its interrupted rollback is a controlled fixture interruption after restoring an isolated registry value. Interactive UAC, approved production provisioning, effective policy enforcement and restore-point prerequisites still require acceptance.
 
 The separate cross-process HKCU fixture now terminates a live worker after the worker reports that it has flushed intent, then reopens its records and verifies recovery. This covers abrupt process termination with isolated data. Power-loss behavior and abrupt termination of the protected production helper remain open.

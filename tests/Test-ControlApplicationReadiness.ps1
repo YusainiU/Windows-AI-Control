@@ -10,3 +10,15 @@ foreach($row in $r.Policies){
  if($row.WriteAllowed -or !$row.Blockers.Count -or $row.RegistryStatus -notin @('Unknown','Absent','WrongType','Matches','Differs')){throw 'Invalid readiness result'}
 }
 Write-Host 'Read-only application readiness checks passed'
+
+Import-Module (Join-Path $PSScriptRoot '../modules/NativeOperationResults.psm1') -Force
+$result='{"Schema":1,"Action":"Rollback","Status":"Conflict","Rows":[{"PolicyId":"PaintCreator","Status":"Conflict"}]}' | ConvertFrom-Json
+$view=ConvertTo-ControlNativeResult $result
+if($view.Rows[0].Outcome -ne 'Conflicting value preserved' -or $view.Rows[0].Category -ne 'Review'){
+ throw 'Rollback conflict was not surfaced'
+}
+$result.Status='RolledBack'
+$rejected=$false
+try { $null=ConvertTo-ControlNativeResult $result } catch { $rejected=$true }
+if(!$rejected){throw 'GUI result accepted an unfinished rollback as successful'}
+Write-Host 'Native operation result presentation checks passed'

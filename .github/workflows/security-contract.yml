@@ -66,8 +66,8 @@ jobs:
         run: |
           $result = & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --installation-readiness | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $result.Status -cne 'Blocked' -or $result.WriteAllowed -ne $false -or !$result.StorageInspection -or !$result.HelperInspection) { throw 'Readiness contract failed' }
-          if ($result.OfflineReplay.Freshness -cne 'Unestablished' -or !$result.OfflineReplay.Device -or !$result.ExecutableAnchor.Status) { throw 'Offline readiness contract failed' }
-          $result | Select-Object OfflineReplay, ExecutableAnchor | ConvertTo-Json -Compress
+          if ($result.TransactionFreshness.Mode -cne 'ProtectedCheckpoint' -or $result.TransactionFreshness.CoordinatedRestoreMayGoUndetected -ne $true -or !$result.ExecutableAnchor.Status) { throw 'Transaction readiness contract failed' }
+          $result | Select-Object TransactionFreshness, ExecutableAnchor | ConvertTo-Json -Compress
 
       - name: Protected storage acceptance on disposable runner
         shell: pwsh
@@ -75,7 +75,7 @@ jobs:
           & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --protected-storage-test
           if ($LASTEXITCODE -ne 0) { throw 'Protected storage acceptance failed' }
 
-      - name: Signed installation and image binding on disposable runner
+      - name: Signed installation and authenticated preview on disposable runner
         shell: pwsh
         timeout-minutes: 4
         run: |

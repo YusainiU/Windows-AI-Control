@@ -10,6 +10,7 @@ internal static class InstallationLocations
     private static readonly Guid ProgramData = new("62ab5d82-fdc1-4dc3-a9dd-070d1d495d97");
     internal const string StorageSddl = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
     internal const string ProductDirectory = "Windows AI Control";
+    internal const string StorageDirectory = "WindowsAIControl";
     internal const string ExecutableSddl = "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;BU)";
     [DllImport("shell32.dll", ExactSpelling = true)]
     private static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
@@ -35,14 +36,28 @@ internal static class InstallationLocations
     }
     internal static (string Helper, string Storage) Paths() =>
         (Path.Combine(Resolve(ProgramFiles), ProductDirectory),
-         Path.Combine(Resolve(ProgramData), "WindowsAIControl"));
+         Path.Combine(Resolve(ProgramData), StorageDirectory));
 
-    internal static InstallationReadiness.DirectoryChain OpenProgramFiles()
+    internal static InstallationReadiness.DirectoryChain OpenProgramFiles() =>
+        OpenKnownFolder(ProgramFiles, allowUnrelatedDirectories: false);
+
+    internal static InstallationReadiness.DirectoryChain OpenTransactionStorage(bool provision = false)
     {
-        string path = Resolve(ProgramFiles);
-        string root = Path.GetPathRoot(path) ?? throw new IOException("Program Files volume is missing");
+        var chain = OpenKnownFolder(ProgramData, allowUnrelatedDirectories: true);
+        try
+        {
+            chain.Retain(RelativeDirectory.OpenProtectedStorageDirectory(chain.Leaf, StorageDirectory, provision));
+            return chain;
+        }
+        catch { chain.Dispose(); throw; }
+    }
+
+    private static InstallationReadiness.DirectoryChain OpenKnownFolder(Guid folderId, bool allowUnrelatedDirectories)
+    {
+        string path = Resolve(folderId);
+        string root = Path.GetPathRoot(path) ?? throw new IOException("Known folder volume is missing");
         if (!string.Equals(Path.GetDirectoryName(path), root, StringComparison.OrdinalIgnoreCase))
-            throw new IOException("Program Files is outside the supported volume-root layout");
+            throw new IOException("Known folder is outside the supported volume-root layout");
         var volume = new StringBuilder(64);
         if (!GetVolumeNameForVolumeMountPointW(root, volume, (uint)volume.Capacity))
             throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -50,19 +65,19 @@ internal static class InstallationLocations
         const string prefix = @"\\?\Volume";
         if (!volumeName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
             !volumeName.EndsWith('\\') || !Guid.TryParseExact(volumeName[prefix.Length..^1], "B", out _))
-            throw new IOException("Unexpected Program Files volume name");
+            throw new IOException("Unexpected known folder volume name");
         var chain = new InstallationReadiness.DirectoryChain();
         try
         {
             var volumeRoot = DirectoryBoundary.Open(volumeName);
             chain.Retain(volumeRoot);
             if (!StoragePreflight.WindowsExecutableAncestor(HandleSecurity.Read(volumeRoot), volumeRoot: true))
-                throw new UnauthorizedAccessException("Unsafe Program Files volume root");
+                throw new UnauthorizedAccessException("Unsafe known folder volume root");
             var folder = RelativeDirectory.Open(volumeRoot, Path.GetFileName(path));
             chain.Retain(folder);
             if (BoundaryFixture.InspectDirectory(folder).Volume != BoundaryFixture.InspectDirectory(volumeRoot).Volume ||
-                !StoragePreflight.WindowsExecutableAncestor(HandleSecurity.Read(folder), volumeRoot: false))
-                throw new UnauthorizedAccessException("Unsafe Program Files directory");
+                !StoragePreflight.WindowsExecutableAncestor(HandleSecurity.Read(folder), volumeRoot: allowUnrelatedDirectories))
+                throw new UnauthorizedAccessException("Unsafe known folder directory");
             return chain;
         }
         catch { chain.Dispose(); throw; }
@@ -99,7 +114,8 @@ internal static class InstallationLocations
             Console.WriteLine(JsonSerializer.Serialize(new { Schema = 1, Status = "Blocked",
                 WriteAllowed = false, HelperDirectory = paths.Helper, StorageDirectory = paths.Storage,
                 StorageInspection = InspectPath(paths.Storage), HelperInspection = InspectPath(paths.Helper),
-                ExecutableAnchor = InspectExecutableRoot(), OfflineReplay = OfflineReplayReadiness.Probe(),
+                ExecutableAnchor = InspectExecutableRoot(),
+                TransactionFreshness = new { Mode = "ProtectedCheckpoint", CoordinatedRestoreMayGoUndetected = true },
                 Blockers = new[] { "TrustedRootNotEstablished", "PublisherTrustNotConfigured",
                     "ProtectedProvisioningNotVerified" } }));
             return 0;

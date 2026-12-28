@@ -9,8 +9,15 @@ function Get-ControlApplicationReadiness {
   $os=Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
   $edition=[string]$os.EditionID;$build=[int]$os.CurrentBuildNumber;$ubr=[int]$os.UBR
  } catch {}
+ $restoreState='Unavailable'
+ try {
+  Import-Module (Join-Path $PSScriptRoot 'SystemRestore.psm1') -Force
+  $points=@(Get-ControlRestorePoints)
+  $restoreState=if($points.Count){'ExistingPointsRequireVerification'}else{'NoRestorePoints'}
+ } catch {}
  $rows=@(foreach($policy in $plan.Policies){
-  $reasons=@('Effective policy enforcement has not been certified','Trusted privileged helper unavailable','Transaction recovery not implemented')
+  $reasons=@('Effective policy enforcement has not been certified','Trusted privileged helper unavailable',
+   'A fresh or explicitly approved verified restore point is required')
   if($edition -notin @('Professional','ProfessionalEducation','ProfessionalWorkstation','Enterprise','Education','IoTEnterprise')){$reasons+='Windows edition not established as supported'}
   if($build -lt 22621){$reasons+='Windows build below initial screening floor'}
   $package=if($policy.Id -eq 'NotepadAI'){'Microsoft.WindowsNotepad'}else{'Microsoft.Paint'}
@@ -21,7 +28,12 @@ function Get-ControlApplicationReadiness {
   } catch {}
   if(!$version){$reasons+='Application version unavailable'}
   elseif($policy.Id -eq 'NotepadAI' -and [version]$version -lt [version]'11.2503.16.0'){$reasons+='Notepad below documented minimum'}
-  if($policy.Id -ne 'NotepadAI'){$reasons+='Paint version applicability not established'}
+  if($policy.Id -ne 'NotepadAI'){
+   if(($build -in @(22621,22631) -and $ubr -lt 4870) -or ($build -eq 26100 -and $ubr -lt 3360)){
+    $reasons+='Windows update level is below the documented Paint policy floor'
+   }
+   $reasons+='Paint version applicability not established'
+  }
   $observation='Unknown';$actual=$null
   try {
    $subkey=$policy.Target.Substring(6)
@@ -39,6 +51,7 @@ function Get-ControlApplicationReadiness {
   }catch{}
   [pscustomobject]@{Id=$policy.Id;AppVersion=$version;Expected=$policy.Value;Observed=$actual;RegistryStatus=$observation;WriteAllowed=$false;Blockers=$reasons}
  })
- [pscustomobject]@{Schema=1;Status='Blocked';WriteAllowed=$false;Edition=$edition;Build=$build;UBR=$ubr;Policies=$rows}
+ [pscustomobject]@{Schema=1;Status='Blocked';WriteAllowed=$false;Edition=$edition;Build=$build;UBR=$ubr;
+  RestorePointStatus=$restoreState;Policies=$rows}
 }
 Export-ModuleMember -Function Get-ControlApplicationReadiness

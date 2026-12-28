@@ -1,6 +1,10 @@
 # Development handover — 28 December 2026
 
 ## Resume point
+The owner accepted beta.3 build commit `8b45f7144310686849f284aeefca028de719f066` for review. Publication is pending explicit approval. The [owner acceptance checklist](beta3-owner-acceptance.md) records the exact local artifact, hash, read-only primary-PC checks, and disposable desktop tests. Both hosted workflows passed for the accepted build.
+
+The next protected execution package connects signed protected directory provisioning and retained-file launch to a cross-process preview pipe on hosted Windows. Rollback now binds the authenticated owner SID, current journal checkpoint and exact displayed plan. The protected fixture checks user mismatch, stale selection, cancellation, changed settings, and interrupted rollback. Real registry compare-and-write uses the four compiled policy mappings within a disposable HKCU subtree. Production Apply and Rollback have no dispatch. The independent release trust and restore-point gates still apply. Readiness reports the approved transaction limitation without probing TPM.
+
 The owner accepted installer checkpoint `1f7cb35dd2c276e96eec90609bed55565e41bdf4`. GitHub reports both PowerShell checks and Security contract passed. This checkpoint compiles the consumer installer on the hosted Windows runner. Exact candidate wizard lifecycle acceptance is still open.
 
 The owner approved the [transaction freshness revision](SECURITY-REQUIREMENTS.md) on 28 December 2026. Restoring both protected transaction records together may go undetected. TPM-backed independent transaction freshness and resistance to fully privileged coordinated rollback are deferred for the first functional release. Release verification, publisher trust, provisioning, authorization and recovery gates remain mandatory. The interim consumer beta is for owner review before any publication.

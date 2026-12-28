@@ -460,7 +460,13 @@ $window.FindName('NativePreview').Add_Click({Invoke-UiSafe {
  $result=& (Join-Path $PSScriptRoot 'scripts/Preview-NativeTransaction.ps1') -PolicyId $ids
  $rows=@(foreach($row in $result.Rows){
   $policy=$catalog|Where-Object {$_.Id -ceq $row.PolicyId}|Select-Object -First 1
-  [pscustomobject]@{FriendlyName=(Get-FriendlyPolicyName $row.PolicyId);Current=if($null -eq $row.Before){if($row.Status -eq 'WouldCreate'){'Absent'}else{'Unknown'}}else{[string]$row.Before};Target=$row.Desired;Outcome=$row.Status;Category=if($row.Status -eq 'NoChange'){'Match'}elseif($row.Status -eq 'Blocked'){'Review'}else{'Different'};Name=$policy.Name;Path=$policy.Path;Description='Native read-only transaction preview';Compatibility=$policy.Compatibility;Source=$policy.Source}
+  $outcome=switch($row.Status){
+   'NoChange' {'Already matches the proposed value'}
+   'WouldSet' {'Previewed a different value'}
+   'WouldCreate' {'Previewed a new value'}
+   'Blocked' {'Current value unavailable or unsupported'}
+  }
+  [pscustomobject]@{FriendlyName=(Get-FriendlyPolicyName $row.PolicyId);Current=if($null -eq $row.Before){if($row.Status -eq 'WouldCreate'){'Absent'}else{'Unknown'}}else{[string]$row.Before};Target=$row.Desired;Outcome=$outcome;Category=if($row.Status -eq 'NoChange'){'Match'}elseif($row.Status -eq 'Blocked'){'Review'}else{'Different'};Name=$policy.Name;Path=$policy.Path;Description='Machine-wide registry preview in the 64-bit view';Compatibility=$policy.Compatibility;Source=$policy.Source}
  })
  $script:resultHtml=$null
  $window.FindName('OpenResult').IsEnabled=$false

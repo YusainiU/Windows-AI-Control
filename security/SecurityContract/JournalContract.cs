@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Security.Cryptography;
+using System.Security.Principal;
 
 internal static class JournalContract
 {
@@ -18,10 +19,22 @@ internal static class JournalContract
         if (payload.Length is 0 or > 65536 || expected == Guid.Empty) throw new FormatException("Invalid journal");
         using var doc = JsonDocument.Parse(payload, new JsonDocumentOptions { MaxDepth = 8 });
         var root = doc.RootElement;
-        Fields(root, "Schema", "Id", "SimulationOnly", "Rows");
-        var schema = root.GetProperty("Schema");
-        if (schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out int n) || n != 1 ||
-            !Guid.TryParseExact(Str(root.GetProperty("Id")), "D", out var id) || id != expected ||
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("Schema", out var schema) ||
+            schema.ValueKind != JsonValueKind.Number || !schema.TryGetInt32(out int n) || n is not (1 or 2))
+            throw new FormatException("Invalid journal schema");
+        if (n == 1) Fields(root, "Schema", "Id", "SimulationOnly", "Rows");
+        else
+        {
+            Fields(root, "Schema", "Id", "SimulationOnly", "Rows", "OwnerSid");
+            var sid = Str(root.GetProperty("OwnerSid"));
+            try
+            {
+                if (sid.Length > 184 || new SecurityIdentifier(sid).Value != sid)
+                    throw new FormatException("Invalid journal owner");
+            }
+            catch (ArgumentException ex) { throw new FormatException("Invalid journal owner", ex); }
+        }
+        if (!Guid.TryParseExact(Str(root.GetProperty("Id")), "D", out var id) || id != expected ||
             root.GetProperty("SimulationOnly").ValueKind != JsonValueKind.True)
             throw new FormatException("Invalid identity");
         var rows = root.GetProperty("Rows");

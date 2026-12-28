@@ -7,6 +7,8 @@ Windows AI Control is free, independent and open source, with a zero budget acro
 
 SignPath Foundation is the first production signing candidate. Confirm eligibility and build provenance before relying on it. The repository has public GPL-3.0 source and hosted CI. Its listed public release has no installer asset, so the Foundation's requirement for a prior release in the requested format is unverified. Keep release-manifest signing independent of Authenticode. Signing procurement and paid test infrastructure are outside the roadmap.
 
+For a future owner-authorized SignPath inquiry, provide the public repository, actual release listing, supported installer format, exact-commit workflow and unsigned review status. Confirm signer approval roles, contributor MFA, installer provenance, and product metadata requirements before applying. Availability of the application form does not establish project eligibility. [SignPath application](https://signpath.org/apply.html) · [Foundation terms](https://signpath.org/terms)
+
 Prepare an interim consumer beta for owner review with offline audit, preview, reports and manual policy guidance in an unelevated setup. Production helper deployment, Apply and Rollback stay gated. Publication requires separate owner approval.
 
 ## Consumer threat model

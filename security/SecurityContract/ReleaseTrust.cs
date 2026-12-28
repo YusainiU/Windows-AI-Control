@@ -165,12 +165,14 @@ internal static class ReleaseTrust
 
     // The installer provides the signed package stream and an independently approved
     // release. This entry point stages protected files only and never starts them.
-    internal static void StageInstalledRelease(SafeFileHandle storage, Stream source, byte[] payload, byte[] signature,
+    internal static void StageInstalledRelease(Stream source, byte[] payload, byte[] signature,
         RSA key, byte[] pin, long sequence, byte[] digest, PublisherTrust.Pin publisher)
     {
         ArgumentNullException.ThrowIfNull(publisher);
+        RequireApprovedManifest(payload, signature, key, pin, sequence, digest);
         using var installation = InstallationLocations.OpenProgramFiles();
-        StageInstalledReleaseCore(storage, installation, source, payload, signature, key, pin, sequence, digest,
+        using var storage = InstallationLocations.OpenTransactionStorage(provision: true);
+        StageInstalledReleaseCore(storage.Leaf, installation, source, payload, signature, key, pin, sequence, digest,
             publisher, programFilesParent: true);
     }
 
@@ -345,6 +347,7 @@ internal static class ReleaseTrust
         acl.SetSecurityDescriptorSddlForm(InstallationLocations.StorageSddl);
         root.Create(acl);
         string slot = Slot(1, digest);
+        const string transactionStorage = "transaction-storage";
         string product = Path.Combine(root.FullName, InstallationLocations.ProductDirectory);
         string install = Path.Combine(product, slot);
         InstallationReadiness.DirectoryChain OpenRoot()
@@ -355,30 +358,36 @@ internal static class ReleaseTrust
         }
         try
         {
-            using var storage = DirectoryBoundary.Open(root.FullName);
-            RelativeDirectory.CreateProtectedFile(storage, ProtectedStorage.TransactionLockFile).Dispose();
+            using var fixtureRoot = DirectoryBoundary.Open(root.FullName);
+            using var storage = RelativeDirectory.OpenProtectedStorageDirectory(fixtureRoot, transactionStorage, provision: true);
+            using (var reopened = RelativeDirectory.OpenProtectedStorageDirectory(fixtureRoot, transactionStorage, provision: false))
+            {
+                if (BoundaryFixture.InspectDirectory(storage) != BoundaryFixture.InspectDirectory(reopened))
+                    throw new IOException("Reopened storage differs from provisioned directory");
+            }
             using (var anchor = OpenRoot())
                 StageInstalledReleaseCore(storage, anchor, source, manifest, signature, signer, pin, 1, digest,
                     publisher, programFilesParent: true);
             using var verified = OpenInstalledReleaseCore(storage, OpenRoot(), signer, pin, 1, digest, publisher);
-            var info = new ProcessStartInfo(Path.Combine(install, FileName))
-            {
-                UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
-                WorkingDirectory = install
-            };
-            info.ArgumentList.Add("--preview");
+            var invocation = Guid.NewGuid();
+            var info = ProtectedInstallation.VerifiedStartInfo(verified);
+            info.ArgumentList.Add("--preview-pipe-fixture");
+            info.ArgumentList.Add(invocation.ToString("N"));
+            info.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
             using var process = Process.Start(info) ?? throw new IOException("Signed installed preview did not start");
             try
             {
-                ProtectedInstallation.BindProcessImage(process.SafeHandle, verified.Executable.SafeFileHandle);
-                var output = process.StandardOutput.ReadToEndAsync();
-                process.StandardInput.Write("""{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}""");
-                process.StandardInput.Close();
-                if (!process.WaitForExit(30000) || process.ExitCode != 0 || !output.Wait(30000))
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                var reply = OperationPipe.ExchangeVerifiedAsync(invocation, process.SafeHandle, verified,
+                    """{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}"""u8.ToArray(),
+                    deadline.Token).GetAwaiter().GetResult();
+                if (!process.WaitForExit(30000) || process.ExitCode != 0)
                     throw new IOException("Signed installed preview did not complete");
-                using var response = JsonDocument.Parse(output.Result);
-                if (response.RootElement.GetProperty("WriteAllowed").GetBoolean() ||
-                    response.RootElement.GetProperty("Targets").GetArrayLength() != 1)
+                using var response = JsonDocument.Parse(reply);
+                var result = response.RootElement;
+                if (result.GetProperty("Status").GetString() != "PreviewOnly" || result.GetProperty("WriteAllowed").GetBoolean() ||
+                    result.GetProperty("Rows").GetArrayLength() != 1 ||
+                    result.GetProperty("Rows")[0].GetProperty("PolicyId").GetString() != "NotepadAI")
                     throw new InvalidDataException("Invalid response from the signed installed preview");
             }
             finally
@@ -394,11 +403,16 @@ internal static class ReleaseTrust
                 Directory.Delete(install);
             }
             if (Directory.Exists(product)) Directory.Delete(product);
-            File.Delete(Path.Combine(root.FullName, slot + ".bin"));
-            File.Delete(Path.Combine(root.FullName, ProtectedStorage.TransactionLockFile));
+            string storagePath = Path.Combine(root.FullName, transactionStorage);
+            if (Directory.Exists(storagePath))
+            {
+                File.Delete(Path.Combine(storagePath, slot + ".bin"));
+                File.Delete(Path.Combine(storagePath, ProtectedStorage.TransactionLockFile));
+                Directory.Delete(storagePath);
+            }
             root.Delete();
         }
-        Console.WriteLine("Isolated publisher, protected installation and launched image acceptance passed");
+        Console.WriteLine("Isolated publisher, protected launch and authenticated cross-process pipe acceptance passed");
         return 0;
     }
 

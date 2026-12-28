@@ -89,6 +89,33 @@ internal static class RelativeDirectory
     internal static SafeFileHandle CreateProtectedFile(SafeFileHandle parent, string name) =>
         CreateProtectedChild(parent, name, false, "O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)");
 
+    internal static SafeFileHandle OpenProtectedStorageDirectory(SafeFileHandle parent, string name, bool provision)
+    {
+        if (!StoragePreflight.WindowsExecutableAncestor(HandleSecurity.Read(parent), volumeRoot: true))
+            throw new UnauthorizedAccessException("Unsafe protected storage parent");
+        SafeFileHandle directory;
+        try { directory = Open(parent, name); }
+        catch (FileOperationException ex) when (ex.Missing && provision)
+        {
+            directory = CreateProtectedChild(parent, name, true, InstallationLocations.StorageSddl,
+                allowUnrelatedDirectories: true);
+            try
+            {
+                using var gate = CreateProtectedFile(directory, ProtectedStorage.TransactionLockFile);
+                return directory;
+            }
+            catch { directory.Dispose(); throw; }
+        }
+        try
+        {
+            if (BoundaryFixture.InspectDirectory(directory).Volume != BoundaryFixture.InspectDirectory(parent).Volume ||
+                !StorageInspection.InspectDescriptor(HandleSecurity.Read(directory)))
+                throw new UnauthorizedAccessException("Unsafe protected storage directory");
+            return directory;
+        }
+        catch { directory.Dispose(); throw; }
+    }
+
     internal static SafeFileHandle OpenExecutableDirectory(SafeFileHandle parent, string name, bool createIfMissing = false,
         bool programFilesParent = false)
     {
@@ -206,10 +233,12 @@ internal static class RelativeDirectory
     }
 
     private static SafeFileHandle CreateProtectedChild(SafeFileHandle parent, string name, bool directory, string sddl,
-        bool deleteAccess = false, bool executable = false, bool programFilesParent = false)
+        bool deleteAccess = false, bool executable = false, bool programFilesParent = false,
+        bool allowUnrelatedDirectories = false)
     {
         var ancestor = HandleSecurity.Read(parent);
-        if (!(programFilesParent ? StoragePreflight.WindowsExecutableAncestor(ancestor, volumeRoot: false) :
+        if (!(programFilesParent || allowUnrelatedDirectories ?
+            StoragePreflight.WindowsExecutableAncestor(ancestor, volumeRoot: allowUnrelatedDirectories) :
             executable ? StorageInspection.InspectDescriptor(ancestor, executable: true) :
             StoragePreflight.AncestorDescriptor(ancestor)))
             throw new UnauthorizedAccessException("Unsafe provisioning parent permissions");

@@ -7,23 +7,32 @@ internal static class BatchExecution
     private interface IStore
     {
         int? Read(string id);
-        void Write(string id, int? value);
+        bool CompareAndWrite(string id, int? expected, int? value);
     }
     private sealed class Fixture : IStore
     {
         internal readonly Dictionary<string, int?> Values = new(StringComparer.Ordinal);
         public int? Read(string id) => Values[id];
-        public void Write(string id, int? value) => Values[id] = value;
+        public bool CompareAndWrite(string id, int? expected, int? value)
+        {
+            if (Read(id) != expected) return false;
+            Values[id] = value;
+            return true;
+        }
     }
     private sealed record Entry(string PolicyId, int? Before, string Phase);
     private sealed record Result(string Status, byte[] Journal, byte[] Checkpoint, CheckpointTrust.Anchor Anchor);
 
-    private static Result SealProgress(byte[] key, Guid transaction, long sequence, Entry[] rows, string status)
+    private static Result SealProgress(byte[] key, Guid transaction, long sequence, Entry[] rows, string status,
+        string? ownerSid)
     {
-        var payload = JsonSerializer.SerializeToUtf8Bytes(new { Schema = 1, Id = transaction, SimulationOnly = true,
-            Rows = rows.Select(row => new { row.PolicyId, Before = new {
-                Exists = row.Before.HasValue, Kind = row.Before.HasValue ? "DWord" : null, Value = row.Before },
-                row.Phase }).ToArray() });
+        var entries = rows.Select(row => new { row.PolicyId, Before = new {
+            Exists = row.Before.HasValue, Kind = row.Before.HasValue ? "DWord" : null, Value = row.Before },
+            row.Phase }).ToArray();
+        object record = ownerSid is null
+            ? new { Schema = 1, Id = transaction, SimulationOnly = true, Rows = entries }
+            : new { Schema = 2, Id = transaction, SimulationOnly = true, Rows = entries, OwnerSid = ownerSid };
+        var payload = JsonSerializer.SerializeToUtf8Bytes(record);
         var journal = JournalContract.Seal(key, payload, transaction);
         var checkpoint = CheckpointTrust.Seal(key, transaction, sequence, journal);
         var anchor = new CheckpointTrust.Anchor(transaction, sequence, SHA256.HashData(journal), SHA256.HashData(key));
@@ -39,9 +48,9 @@ internal static class BatchExecution
     }).ToArray();
 
     private static Result ExecuteApproved(IStore store, IReadOnlyList<TransactionEngine.Row> plan, byte[] key,
-        int failAt = -1, Action<Result>? persist = null) =>
+        int failAt = -1, Action<Result>? persist = null, string? ownerSid = null) =>
         Execute(store, plan.Select(row => new Entry(row.PolicyId, row.Before, "Prepared")).ToArray(), key,
-            failAt, persist);
+            failAt, persist, ownerSid);
     private static Result Execute(IStore store, string[] ids, byte[] key, int failAt = -1, Action<Result>? persist = null)
     {
         if (ids.Length is < 1 or > 4 || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
@@ -51,13 +60,13 @@ internal static class BatchExecution
         return Execute(store, rows, key, failAt, persist);
     }
     private static Result Execute(IStore store, Entry[] rows, byte[] key, int failAt = -1,
-        Action<Result>? persist = null)
+        Action<Result>? persist = null, string? ownerSid = null)
     {
         var tx = Guid.NewGuid();
         long sequence = 0;
         Result Save(string status)
         {
-            var record = SealProgress(key, tx, ++sequence, rows, status);
+            var record = SealProgress(key, tx, ++sequence, rows, status, ownerSid);
             persist?.Invoke(record);
             return record;
         }
@@ -77,20 +86,19 @@ internal static class BatchExecution
             rows[i] = row with { Phase = "IntentRecorded" };
             result = Save("IntentRecorded");
             if (i == failAt) return result;
-            if (store.Read(row.PolicyId) != row.Before)
+            if (!store.CompareAndWrite(row.PolicyId, row.Before, 1))
             {
                 rows[i] = row;
                 return Save("Conflict");
             }
-            store.Write(row.PolicyId, 1);
             if (store.Read(row.PolicyId) != 1) return Save("RecoveryRequired");
             rows[i] = row with { Phase = "Verified" };
             result = Save("Progress");
         }
         return result with { Status = "Verified" };
     }
-    private static string[] Recover(IStore store, byte[] key, Result result, CheckpointTrust.Anchor trusted,
-        Action<Result>? persist = null)
+    private static (Entry[] Rows, string? OwnerSid) ReadRecoveryRecord(byte[] key, Result result,
+        CheckpointTrust.Anchor trusted)
     {
         if (CheckpointTrust.Inspect(key, trusted, result.Journal, result.Checkpoint) != "ConsistentOnly")
             throw new InvalidOperationException("Untrusted recovery");
@@ -102,11 +110,45 @@ internal static class BatchExecution
                 original.ValueKind == JsonValueKind.Null ? null : original.GetInt32(),
                 row.GetProperty("Phase").GetString()!);
         }).ToArray();
+        return (rows, doc.RootElement.TryGetProperty("OwnerSid", out var owner) ? owner.GetString() : null);
+    }
+
+    private static OperationConsent.RollbackPlan ReadRollbackPlan(IStore store, byte[] key, Result result, Guid requested)
+    {
+        var anchor = result.Anchor;
+        if (anchor.Transaction != requested)
+            throw new InvalidDataException("Only the current protected transaction can be rolled back");
+        var (rows, owner) = ReadRecoveryRecord(key, result, anchor);
+        if (owner is null) throw new InvalidDataException("The protected transaction has no authorized rollback owner");
+        var plan = rows.Reverse().Where(row => IsRecoverable(row.Phase) || row.Phase == "RollbackConflict")
+            .Select(row =>
+            {
+                int? current = store.Read(row.PolicyId);
+                var target = HelperPlan.Resolve(row.PolicyId);
+                string status = row.Phase == "RollbackConflict" ? "Conflict" :
+                    current == row.Before ? "OriginalObserved" : current != target.Value ? "Conflict" :
+                    row.Before.HasValue ? "WouldRestore" : "WouldDeleteValue";
+                return new OperationConsent.RollbackRow(row.PolicyId, current, row.Before, status);
+            }).ToArray();
+        return new(requested, anchor.Sequence, Convert.ToHexString(anchor.Digest), owner, plan);
+    }
+
+    private static bool IsRecoverable(string phase) => phase is "Verified" or "IntentRecorded" or "RollbackIntent";
+
+    private static string[] Recover(IStore store, byte[] key, Result result, CheckpointTrust.Anchor trusted,
+        Action<Result>? persist = null, OperationConsent.RollbackPlan? approved = null)
+    {
+        var (rows, owner) = ReadRecoveryRecord(key, result, trusted);
+        if (owner is not null && approved is null)
+            throw new UnauthorizedAccessException("The protected transaction requires owner consent for rollback");
+        if (approved is not null && (approved.Transaction != trusted.Transaction || approved.Sequence != trusted.Sequence ||
+            approved.Digest != Convert.ToHexString(trusted.Digest) || approved.OwnerSid != owner))
+            throw new InvalidDataException("Rollback consent does not cover the protected transaction");
         long sequence = trusted.Sequence;
         void Save(int index, string phase)
         {
             rows[index] = rows[index] with { Phase = phase };
-            persist?.Invoke(SealProgress(key, trusted.Transaction, checked(++sequence), rows, phase));
+            persist?.Invoke(SealProgress(key, trusted.Transaction, checked(++sequence), rows, phase, owner));
         }
 
         var decisions = new List<string>();
@@ -114,8 +156,20 @@ internal static class BatchExecution
         {
             var row = rows[index];
             if (row.Phase == "RollbackConflict") { decisions.Add("Conflict"); continue; }
-            if (row.Phase is not ("Verified" or "IntentRecorded" or "RollbackIntent")) continue;
+            if (!IsRecoverable(row.Phase)) continue;
             int? current = store.Read(row.PolicyId);
+            if (approved is not null)
+            {
+                var consent = approved.Rows.SingleOrDefault(item => item.PolicyId == row.PolicyId);
+                if (consent is null || consent.Original != row.Before)
+                    throw new InvalidDataException("Rollback consent does not cover the policy");
+                if (consent.Current != current || consent.Status == "Conflict")
+                {
+                    Save(index, "RollbackConflict");
+                    decisions.Add("Conflict");
+                    continue;
+                }
+            }
             if (current == 1 && row.Phase != "RollbackIntent")
             {
                 Save(index, "RollbackIntent");
@@ -133,7 +187,12 @@ internal static class BatchExecution
                 decisions.Add("Conflict");
                 continue;
             }
-            store.Write(row.PolicyId, row.Before);
+            if (!store.CompareAndWrite(row.PolicyId, 1, row.Before))
+            {
+                Save(index, "RollbackConflict");
+                decisions.Add("Conflict");
+                continue;
+            }
             if (store.Read(row.PolicyId) != row.Before)
             {
                 decisions.Add("RecoveryRequired");
@@ -152,6 +211,7 @@ internal static class BatchExecution
         private readonly bool owns;
         private readonly Microsoft.Win32.RegistryKey hive;
         private readonly Microsoft.Win32.RegistryKey key;
+        private readonly PolicyRegistryStore policies;
         internal RegistryFixture(Guid? fixtureId = null, bool reopen = false)
         {
             path = @"Software\WindowsAIControl-Test-" + (fixtureId ?? Guid.NewGuid()).ToString("N");
@@ -162,6 +222,7 @@ internal static class BatchExecution
                 if (reopen)
                 {
                     key = hive.OpenSubKey(path, true) ?? throw new IOException("Missing fixture");
+                    policies = new(key);
                     return;
                 }
                 if (hive.OpenSubKey(path) is { } existing)
@@ -170,28 +231,30 @@ internal static class BatchExecution
                     throw new InvalidOperationException("Fixture already exists");
                 }
                 key = hive.CreateSubKey(path, true) ?? throw new IOException("Fixture creation failed");
+                policies = new(key);
             }
             catch { hive.Dispose(); throw; }
         }
-        public int? Read(string id)
+        public int? Read(string id) => policies.Read(id);
+        public bool CompareAndWrite(string id, int? expected, int? value) => policies.CompareAndWrite(id, expected, value);
+        internal void Write(string id, int? value)
         {
-            HelperPlan.Resolve(id);
-            if (!key.GetValueNames().Contains(id, StringComparer.OrdinalIgnoreCase)) return null;
-            if (key.GetValueKind(id) != Microsoft.Win32.RegistryValueKind.DWord ||
-                key.GetValue(id) is not int value) throw new InvalidOperationException("Unexpected registry type");
-            return value;
+            if (!CompareAndWrite(id, Read(id), value))
+                throw new IOException("Fixture value could not be initialized");
         }
-        public void Write(string id, int? value)
+        internal void RejectNonDword(string id)
         {
-            HelperPlan.Resolve(id);
-            if (value.HasValue) key.SetValue(id, value.Value, Microsoft.Win32.RegistryValueKind.DWord);
-            else key.DeleteValue(id, false);
-            key.Flush();
+            var target = HelperPlan.Resolve(id);
+            using var location = key.CreateSubKey(target.Subkey, writable: true);
+            location.SetValue(target.Name, "foreign", Microsoft.Win32.RegistryValueKind.String);
+            if (CompareAndWrite(id, null, target.Value) || location.GetValue(target.Name) is not "foreign")
+                throw new Exception("Registry backend overwrote a non-DWORD policy value");
+            location.DeleteValue(target.Name, throwOnMissingValue: true);
         }
         public void Dispose()
         {
             key.Dispose();
-            try { if (owns) hive.DeleteSubKey(path, true); }
+            try { if (owns) hive.DeleteSubKeyTree(path, true); }
             finally { hive.Dispose(); }
         }
     }
@@ -290,6 +353,7 @@ internal static class BatchExecution
             RelativeDirectory.PublishProtectedFile(handle, "key.bin",
                 ProtectedData.Protect(key, null, DataProtectionScope.LocalMachine));
             using var store = new RegistryFixture();
+            store.RejectNonDword("NotepadAI");
             string[] ids = ["NotepadAI", "PaintCreator"];
             store.Write(ids[0], 0);
             RelativeDirectory.CreateProtectedFile(handle, ProtectedStorage.TransactionLockFile).Dispose();
@@ -318,9 +382,8 @@ internal static class BatchExecution
                 () => ProtectedStorage.AcquireTransactionLock(handle), plan =>
             {
                 RelativeDirectory.Reject(() => ProtectedStorage.AcquireTransactionLock(handle));
-                return ExecuteApproved(store, plan, key, 1, Commit);
+                return ExecuteApproved(store, plan, key, 1, Commit, caller.Sid.Value);
             });
-            using var recoveryLock = ProtectedStorage.AcquireTransactionLock(handle);
             if (first is null || latest is null) throw new Exception("Missing transaction");
             if (RunProtectedReader(token) != 0) throw new Exception("Independent protected reader failed");
             CryptographicOperations.ZeroMemory(key);
@@ -333,11 +396,42 @@ internal static class BatchExecution
                 return new Result("RecoveryRequired", record.Journal, record.Checkpoint, current);
             }
 
-            var loaded = Load();
+            var transaction = Load().Anchor.Transaction;
+            OperationConsent.RollbackPlan ReadPlanFor(Guid requested) => ReadRollbackPlan(store, key, Load(), requested);
+            IDisposable Acquire() => ProtectedStorage.AcquireTransactionLock(handle);
+            string[] RunRollback(OperationConsent.Caller requester, Guid requested,
+                Func<OperationConsent.RollbackPlan, bool> confirm, Action<Result> persist) =>
+                new OperationConsent().Rollback(requester, requester, requested, ReadPlanFor, confirm, Acquire, plan =>
+                {
+                    var loaded = Load();
+                    return Recover(store, key, loaded, loaded.Anchor, persist, plan);
+                });
+
+            void Reject<T>(Action action) where T : Exception
+            {
+                try { action(); }
+                catch (T) { return; }
+                throw new Exception($"Expected rollback rejection {typeof(T).Name}");
+            }
+            Reject<UnauthorizedAccessException>(() => RunRollback(caller with
+            {
+                Sid = new System.Security.Principal.SecurityIdentifier("S-1-5-21-1-2-3-1002")
+            }, transaction, _ => throw new Exception("Wrong owner reached confirmation"), Commit));
+            Reject<InvalidDataException>(() => RunRollback(caller, Guid.NewGuid(),
+                _ => throw new Exception("Unknown transaction reached confirmation"), Commit));
+            Reject<OperationCanceledException>(() => RunRollback(caller, transaction, _ => false, Commit));
+            Reject<InvalidOperationException>(() => RunRollback(caller, transaction, _ =>
+            {
+                store.Write(ids[0], 3);
+                return true;
+            }, Commit));
+            if (store.Read(ids[0]) != 3) throw new Exception("Conflicting value was overwritten");
+            store.Write(ids[0], 1);
+
             bool interrupted = false;
             try
             {
-                Recover(store, key, loaded, loaded.Anchor, record =>
+                RunRollback(caller, transaction, _ => true, record =>
                 {
                     if (record.Status == "Restored" && store.Read(ids[0]) == 0)
                         throw new OperationCanceledException("Fixture interruption after restoring the registry value");
@@ -347,12 +441,12 @@ internal static class BatchExecution
             catch (OperationCanceledException) { interrupted = true; }
             if (!interrupted || store.Read(ids[0]) != 0 || store.Read(ids[1]) is not null)
                 throw new Exception("Rollback interruption was not exercised");
-            var recovery = Load();
-            if (!Recover(store, key, recovery, recovery.Anchor, Commit).SequenceEqual(new[] { "OriginalObserved" }))
+            if (!RunRollback(caller, transaction, _ => true, Commit).SequenceEqual(new[] { "OriginalObserved" }))
                 throw new Exception("Protected rollback did not resume from persisted intent");
             var completed = Load();
             store.Write(ids[0], 2);
-            if (Recover(store, key, completed, completed.Anchor, Commit).Length != 0 || store.Read(ids[0]) != 2)
+            if (RunRollback(caller, transaction, _ => throw new Exception("Completed rollback requested consent"), Commit).Length != 0 ||
+                store.Read(ids[0]) != 2)
                 throw new Exception("Completed rollback reconsidered a restored row");
 
             var anchor = completed.Anchor;
@@ -529,7 +623,7 @@ internal static class BatchExecution
             done = new OperationConsent().Apply(caller, caller, () => ReadPlan(store, ids),
                 _ => true, () => new MemoryStream(), plan =>
             {
-                store.Write(ids[1], 2);
+                store.Values[ids[1]] = 2;
                 return ExecuteApproved(store, plan, key);
             });
             if (done.Status != "Conflict" || store.Read(ids[0]) != 0 || store.Read(ids[1]) != 2)
@@ -541,7 +635,7 @@ internal static class BatchExecution
                 throw new Exception("Interrupted recovery failed");
             store = New();
             done = Execute(store, ids, key);
-            store.Write(ids[0], 2);
+            store.Values[ids[0]] = 2;
             if (!Recover(store, key, done, done.Anchor).Contains("Conflict") || store.Read(ids[0]) != 2)
                 throw new Exception("Conflict overwritten");
         }

@@ -49,6 +49,8 @@ foreach($mode in @('--self-test','--registry-fixture-test','--protected-storage-
  & $helper $mode
  if($LASTEXITCODE -ne 2){throw "Unexpected packaged native command behavior for $mode"}
 }
+& $helper --preview-pipe-fixture 'a709c36a69a24d49b3b7c8fd9b20039c' "$PID"
+if($LASTEXITCODE -ne 2){throw 'The packaged native preview exposed its development pipe.'}
 $nativeHash=(Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash
 Assert-ControlTree $stage
 & $compilerPath "/O$out" (Join-Path $stage 'installer/Windows-AI-Control.iss') |

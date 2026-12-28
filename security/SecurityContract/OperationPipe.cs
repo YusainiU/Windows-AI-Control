@@ -46,6 +46,21 @@ internal sealed class OperationPipe : IDisposable
     internal static OperationPipe Listen(Guid invocation, uint initiatingPid) =>
         new(invocation, initiatingPid, WindowsCaller.ExpectedInitiator());
 
+    // The signed CI fixture shares a process token with its launcher. The production
+    // listener above still requires an interactive linked UAC token.
+    internal static int PreviewFixture(string invocationText, string pidText)
+    {
+        if (!Guid.TryParseExact(invocationText, "N", out var invocation) || invocation == Guid.Empty ||
+            !uint.TryParse(pidText, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out uint pid) || pid == 0)
+            return 2;
+        using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
+        using var pipe = new OperationPipe(invocation, pid, WindowsCaller.Read(identity));
+        var request = pipe.ReceiveAsync().GetAwaiter().GetResult();
+        pipe.ReplyAsync(TransactionEngine.Plan(request.Payload)).GetAwaiter().GetResult();
+        return 0;
+    }
+
     private OperationPipe(Guid invocation, uint initiatingPid, OperationConsent.Caller initiator)
     {
         if (initiatingPid == 0) throw new ArgumentException("Initiating process identifier is missing");

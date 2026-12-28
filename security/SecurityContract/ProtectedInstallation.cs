@@ -5,6 +5,7 @@ using Microsoft.Win32.SafeHandles;
 using System.Runtime.InteropServices;
 using System.ComponentModel;
 using System.Text;
+using System.Diagnostics;
 
 internal static class ProtectedInstallation
 {
@@ -12,6 +13,37 @@ internal static class ProtectedInstallation
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags,
         StringBuilder name, ref uint size);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, CharSet = CharSet.Unicode, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, StringBuilder name, uint length, uint flags);
+
+    internal static ProcessStartInfo VerifiedStartInfo(ReleaseTrust.VerifiedRelease release)
+    {
+        var pathBuffer = new StringBuilder(32768);
+        var retained = release.Executable.SafeFileHandle;
+        uint length = GetFinalPathNameByHandleW(retained, pathBuffer, (uint)pathBuffer.Capacity, 0);
+        if (length == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+        string extended = pathBuffer.ToString();
+        if (length >= pathBuffer.Capacity || extended.Length < 8 || !extended.StartsWith(@"\\?\", StringComparison.Ordinal) ||
+            !char.IsAsciiLetter(extended[4]) || extended[5] != ':' || extended[6] != '\\')
+            throw new IOException("Verified executable is outside the supported local path layout");
+        string path = extended[4..];
+        if (!string.Equals(Path.GetFileName(path), ReleaseTrust.FileName, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Unexpected installed helper name");
+        using var current = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (BoundaryFixture.Inspect(current) != BoundaryFixture.Inspect(retained))
+            throw new UnauthorizedAccessException("The executable path no longer matches its verified handle");
+        var info = new ProcessStartInfo(path)
+        {
+            WorkingDirectory = Path.GetDirectoryName(path)!,
+            UseShellExecute = false
+        };
+        // The self-contained helper starts without caller-supplied runtime hooks or search paths.
+        info.Environment.Clear();
+        info.Environment["SystemRoot"] = Directory.GetParent(Environment.SystemDirectory)!.FullName;
+        return info;
+    }
 
     internal static void BindProcessImage(SafeProcessHandle process, SafeFileHandle verifiedExecutable)
     {

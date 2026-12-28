@@ -2,7 +2,7 @@
 
 ## Consumer beta and Milestone B checkpoint
 
-Both hosted workflows passed for accepted installer compile commit `1f7cb35dd2c276e96eec90609bed55565e41bdf4`. The beta.3 regression suite covers staging, interrupted maintenance and rejection of installed mutation commands. The exact wizard install, upgrade, cancellation and removal review requires a disposable Windows desktop. See the [review steps](consumer-installer-prototype.md).
+Both hosted workflows passed for accepted beta.3 review commit `8b45f7144310686849f284aeefca028de719f066`. The beta.3 regression suite covers staging, interrupted maintenance and rejection of installed mutation commands. The [owner checklist](beta3-owner-acceptance.md) covers the exact unsigned artifact and the outstanding desktop tests.
 
 The revised transaction fixture validates protected checkpoint selection, stages immutable records before publishing the current pointer and persists rollback intent and completion. Its interrupted rollback is a controlled fixture interruption after restoring an isolated registry value. Interactive UAC, approved production provisioning, effective policy enforcement and restore-point prerequisites still require acceptance.
 

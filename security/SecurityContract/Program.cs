@@ -8,6 +8,25 @@ internal static class SecurityContract
 
     internal static string[] ParsePreview(byte[] input) => ParsePolicyRequest(input, "Preview");
 
+    internal static Guid ParseRollback(byte[] input)
+    {
+        if (input.Length is 0 or > 8192) throw new FormatException("Request size");
+        using var doc = JsonDocument.Parse(input, new JsonDocumentOptions { MaxDepth = 4 });
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) throw new FormatException("Object required");
+        var fields = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in root.EnumerateObject())
+            if (!fields.Add(field.Name) || field.Name is not ("Schema" or "Action" or "TransactionId"))
+                throw new FormatException("Unexpected or duplicate rollback field");
+        if (fields.Count != 3 || root.GetProperty("Schema").ValueKind != JsonValueKind.Number ||
+            !root.GetProperty("Schema").TryGetInt32(out int schema) || schema != 1 ||
+            root.GetProperty("Action").ValueKind != JsonValueKind.String || root.GetProperty("Action").GetString() != "Rollback" ||
+            root.GetProperty("TransactionId").ValueKind != JsonValueKind.String ||
+            !Guid.TryParseExact(root.GetProperty("TransactionId").GetString(), "D", out var id) || id == Guid.Empty)
+            throw new FormatException("Invalid rollback request");
+        return id;
+    }
+
     internal static string[] ParsePolicyRequest(byte[] input, string action)
     {
         if (input.Length is 0 or > 8192) throw new FormatException("Request size");
@@ -66,6 +85,7 @@ internal static class Program
 #if CONSUMER_PREVIEW
         return 2;
 #else
+        if (args.Length == 3 && args[0] == "--preview-pipe-fixture") return OperationPipe.PreviewFixture(args[1], args[2]);
         if (args.Length == 2 && args[0] == "--restart-writer-fixture") return BatchExecution.RestartWriter(args[1]);
         if (args.Length == 2 && args[0] == "--protected-read-fixture") return BatchExecution.ProtectedReadChild(args[1]);
         if (args.Length == 3 && args[0] == "--signed-install-fixture") return ReleaseTrust.SignedInstallationFixture(args[1], args[2]);

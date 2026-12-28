@@ -120,6 +120,7 @@ internal static class Program
         return 2;
 #else
         if (args.Length == 3 && args[0] == "--preview-pipe-fixture") return OperationPipe.PreviewFixture(args[1], args[2]);
+        if (args.Length == 4 && args[0] == "--signed-operation-fixture") return BatchExecution.SignedOperationChild(args[1], args[2], args[3]);
         if (args.Length == 2 && args[0] == "--restart-writer-fixture") return BatchExecution.RestartWriter(args[1]);
         if (args.Length == 2 && args[0] == "--protected-read-fixture") return BatchExecution.ProtectedReadChild(args[1]);
         if (args.Length == 2 && args[0] == "--protected-rollback-fixture") return BatchExecution.ProtectedRollbackChild(args[1]);

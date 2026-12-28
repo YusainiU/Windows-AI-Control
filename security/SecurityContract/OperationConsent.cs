@@ -8,7 +8,7 @@ internal sealed class OperationConsent
     // Both identities are supplied by the trusted transport from Windows token evidence.
     // Neither identity is accepted as a field in a request.
     internal sealed record Caller(SecurityIdentifier Sid, int SessionId, long LogonId);
-    internal sealed record RollbackRow(string PolicyId, int? Current, int? Original, string Status);
+    internal sealed record RollbackRow(string PolicyId, int? Current, int? Original, string Status, bool UnsupportedType = false);
     internal sealed record RollbackPlan(Guid Transaction, long Sequence, string Digest, string OwnerSid,
         IReadOnlyList<RollbackRow> Rows, RestorePointPrerequisite.Point? RecoveryPoint = null);
     internal sealed class DeclinedException(string message) : OperationCanceledException(message);
@@ -19,55 +19,63 @@ internal sealed class OperationConsent
     private static extern int MessageBoxW(IntPtr window, string text, string caption, uint flags);
 
 #if !CONSUMER_PREVIEW
-    internal TResult ApplyInteractive<TResult>(OperationPipe channel, SafeFileHandle storage,
-        Caller initiator, Caller peer, string[] ids,
+    internal sealed record Prerequisites(Action<Caller> Reauthorize, Func<string, bool> Confirm,
+        Func<Guid, RestorePointPrerequisite.Point> CreateRestorePoint,
+        Action<RestorePointPrerequisite.Point, Guid> VerifyRestorePoint);
+
+    internal static readonly Prerequisites WindowsPrerequisites = new(RequireInteractiveInitiator, ConfirmInHelper,
+        RestorePointPrerequisite.CreateAndVerify, RestorePointPrerequisite.VerifyReuse);
+
+    internal static TransactionEngine.Row[] ReadCompatiblePlan(string[] ids)
+    {
+        if (PolicyCompatibility.Inspect(ids).Any(row => row.Status != "DocumentedMinimumsMet"))
+            throw new InvalidOperationException("One or more policies did not meet compatibility prerequisites");
+        return ids.Select(id =>
+        {
+            var target = HelperPlan.Resolve(id);
+            return TransactionEngine.Prepare(ReadOnlyRegistry.Read(target), target.Value);
+        }).ToArray();
+    }
+
+    internal TResult ApplyWithPrerequisites<TResult>(OperationPipe channel, SafeFileHandle storage,
+        Caller initiator, Caller peer, Func<TransactionEngine.Row[]> readPlan, Prerequisites prerequisites,
         Func<long> sequenceForNewTransaction,
         Func<Guid, Caller, IReadOnlyList<TransactionEngine.Row>, RestorePointPrerequisite.Point?, long, TResult> execute)
     {
-        RequireInteractiveInitiator(initiator);
-        TransactionEngine.Row[] ReadPlan()
-        {
-            if (PolicyCompatibility.Inspect(ids).Any(row => row.Status != "DocumentedMinimumsMet"))
-                throw new InvalidOperationException("One or more policies did not meet compatibility prerequisites");
-            return ids.Select(id =>
-            {
-                var target = HelperPlan.Resolve(id);
-                return TransactionEngine.Prepare(ReadOnlyRegistry.Read(target), target.Value);
-            }).ToArray();
-        }
-        return Apply(initiator, peer, ReadPlan,
-            plan => ConfirmInHelper(DescribePlan(plan) + "\n\nA new Windows restore point is required before changing settings."),
+        prerequisites.Reauthorize(initiator);
+        return Apply(initiator, peer, readPlan,
+            plan => prerequisites.Confirm(DescribePlan(plan) + "\n\nA new Windows restore point is required before changing settings."),
             () => ProtectedStorage.AcquireTransactionLock(storage), plan =>
             {
-                RequireInteractiveInitiator(initiator);
+                prerequisites.Reauthorize(initiator);
                 channel.RequireAuthorizedClient();
                 var transaction = Guid.NewGuid();
                 bool hasChanges = plan.Any(row => row.Status != "NoChange");
                 long sequence = hasChanges ? sequenceForNewTransaction() : 0;
-                var point = hasChanges ? RestorePointPrerequisite.CreateAndVerify(transaction) : null;
-                if (!plan.SequenceEqual(ReadPlan()))
+                var point = hasChanges ? prerequisites.CreateRestorePoint(transaction) : null;
+                if (!plan.SequenceEqual(readPlan()))
                     throw new InvalidOperationException("The operation plan changed while checking recovery prerequisites");
-                RequireInteractiveInitiator(initiator);
+                prerequisites.Reauthorize(initiator);
                 channel.RequireAuthorizedClient();
                 return execute(transaction, initiator, plan, point, sequence);
             });
     }
 
-    internal TResult RollbackInteractive<TResult>(OperationPipe channel, SafeFileHandle storage,
-        Caller initiator, Caller peer, Guid transaction,
+    internal TResult RollbackWithPrerequisites<TResult>(OperationPipe channel, SafeFileHandle storage,
+        Caller initiator, Caller peer, Guid transaction, Prerequisites prerequisites,
         Func<Guid, RollbackPlan> readPlan, Func<RollbackPlan, TResult> execute)
     {
-        RequireInteractiveInitiator(initiator);
-        return Rollback(initiator, peer, transaction, readPlan, plan => ConfirmInHelper(DescribeRollback(plan)),
+        prerequisites.Reauthorize(initiator);
+        return Rollback(initiator, peer, transaction, readPlan, plan => prerequisites.Confirm(DescribeRollback(plan)),
             () => ProtectedStorage.AcquireTransactionLock(storage), plan =>
             {
-                RequireInteractiveInitiator(initiator);
+                prerequisites.Reauthorize(initiator);
                 channel.RequireAuthorizedClient();
                 if (plan.Rows.Any(row => row.Status is "WouldRestore" or "WouldDeleteValue"))
                 {
-                    RestorePointPrerequisite.VerifyReuse(plan.RecoveryPoint ??
+                    prerequisites.VerifyRestorePoint(plan.RecoveryPoint ??
                         throw new InvalidOperationException("Rollback requires a verified original restore point"), transaction);
-                    RequireInteractiveInitiator(initiator);
+                    prerequisites.Reauthorize(initiator);
                     channel.RequireAuthorizedClient();
                 }
                 return execute(plan);
@@ -98,6 +106,7 @@ internal sealed class OperationConsent
             var target = HelperPlan.Resolve(row.PolicyId);
             string change = row.Status switch
             {
+                "Conflict" when row.UnsupportedType => "leave the current value of an unsupported registry type",
                 "Conflict" => $"leave current setting ({Value(row.Current)})",
                 "OriginalObserved" => $"leave original setting ({Value(row.Original)})",
                 _ => $"{Value(row.Current)} → {Value(row.Original)}"
@@ -133,9 +142,10 @@ internal sealed class OperationConsent
         foreach (var row in proposed.Rows)
         {
             int desired = HelperPlan.Resolve(row.PolicyId).Value;
-            string expected = row.Current == row.Original ? "OriginalObserved" :
+            string expected = row.UnsupportedType ? "Conflict" : row.Current == row.Original ? "OriginalObserved" :
                 row.Current != desired ? "Conflict" : row.Original.HasValue ? "WouldRestore" : "WouldDeleteValue";
-            if (row.Original == desired || (row.Status != expected && row.Status != "Conflict"))
+            if (row.Original == desired || (row.UnsupportedType && row.Current.HasValue) ||
+                (row.Status != expected && row.Status != "Conflict"))
                 throw new InvalidOperationException("The rollback plan does not match the compiled policy");
         }
         var approved = proposed with { Rows = Array.AsReadOnly(proposed.Rows.ToArray()) };

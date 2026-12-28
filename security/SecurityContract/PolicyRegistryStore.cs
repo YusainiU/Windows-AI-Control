@@ -9,11 +9,16 @@ internal sealed class PolicyRegistryStore(RegistryKey root)
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int RegFlushKey(SafeRegistryHandle key);
 
-    internal int? Read(string id)
+    internal ReadOnlyRegistry.Observation Observe(string id)
     {
         var target = HelperPlan.Resolve(id);
         using var key = root.OpenSubKey(target.Subkey, writable: false);
-        var value = ReadOnlyRegistry.ReadValue(key, target);
+        return ReadOnlyRegistry.ReadValue(key, target);
+    }
+
+    internal int? Read(string id)
+    {
+        var value = Observe(id);
         return value.Status switch
         {
             "Absent" or "Matches" or "Differs" => value.Value,

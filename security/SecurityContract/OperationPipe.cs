@@ -63,14 +63,21 @@ internal sealed class OperationPipe : IDisposable
 
     // The signed CI fixture shares a process token with its launcher. The production
     // listener above still requires an interactive linked UAC token.
+    internal static OperationPipe ListenFixture(Guid invocation, uint pid, OperationConsent.Caller fixtureCaller) =>
+        Create(invocation, pid, fixtureCaller);
+
+    internal static bool TryParseInvocation(string invocationText, string pidText, out Guid invocation, out uint pid)
+    {
+        bool validPid = uint.TryParse(pidText, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out pid);
+        return Guid.TryParseExact(invocationText, "N", out invocation) && invocation != Guid.Empty && validPid && pid != 0;
+    }
+
     internal static int PreviewFixture(string invocationText, string pidText)
     {
-        if (!Guid.TryParseExact(invocationText, "N", out var invocation) || invocation == Guid.Empty ||
-            !uint.TryParse(pidText, System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture, out uint pid) || pid == 0)
-            return 2;
+        if (!TryParseInvocation(invocationText, pidText, out var invocation, out uint pid)) return 2;
         using var identity = WindowsIdentity.GetCurrent(TokenAccessLevels.Query);
-        using var pipe = Create(invocation, pid, WindowsCaller.Read(identity));
+        using var pipe = ListenFixture(invocation, pid, WindowsCaller.Read(identity));
         var request = pipe.ReceiveAsync().GetAwaiter().GetResult();
         pipe.RequireAuthorizedClient();
         pipe.ReplyAsync(TransactionEngine.Plan(request.Payload)).GetAwaiter().GetResult();

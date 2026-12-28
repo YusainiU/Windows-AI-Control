@@ -76,7 +76,7 @@ jobs:
           & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --protected-storage-test
           if ($LASTEXITCODE -ne 0) { throw 'Protected storage acceptance failed' }
 
-      - name: Signed installation and authenticated preview on disposable runner
+      - name: Signed installation and authenticated operations on disposable runner
         shell: pwsh
         timeout-minutes: 4
         run: |
@@ -96,8 +96,18 @@ jobs:
             $signed = Set-AuthenticodeSignature -LiteralPath $source -Certificate $cert -HashAlgorithm SHA256 -ErrorAction Stop
             if ($signed.Status -ne 'Valid') { throw "Signing fixture did not verify: $($signed.Status)" }
             $pin = $cert.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)
-            & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --signed-install-fixture $fixture $pin
+            $output = & "$env:RUNNER_TEMP/native-preview/SecurityContract.exe" --signed-install-fixture $fixture $pin
+            $output | Write-Host
             if ($LASTEXITCODE -ne 0) { throw 'Signed installation fixture failed' }
+            Import-Module ./modules/NativeOperationResults.psm1 -Force
+            $views = @($output | Where-Object { $_.StartsWith('WAC-FIXTURE-RESULT ') } | ForEach-Object {
+              ConvertTo-ControlNativeResult -Result ($_.Substring('WAC-FIXTURE-RESULT '.Length) | ConvertFrom-Json)
+            })
+            if ($views.Count -ne 5 -or !$views[1].TransactionId -or $views[1].TransactionId -ne $views[2].TransactionId -or
+                $views[3].Rows[3].Category -ne 'Review' -or $views[3].Rows[3].Status -ne 'Conflict') {
+              throw 'The desktop could not present the authenticated operation results'
+            }
+            Write-Host 'Signed Apply, recovery discovery and conflict-aware Rollback reached the desktop result formatter'
           } finally {
             if ($cert) {
               if ($rootOpen) { $roots.Remove($cert) }

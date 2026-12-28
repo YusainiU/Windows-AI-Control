@@ -370,6 +370,11 @@ internal static class ReleaseTrust
         Console.WriteLine("Protected side-by-side installation and interrupted publication recovery passed");
     }
 
+    internal const string SignedFixtureStorage = "transaction-storage";
+
+    internal static string SignedFixturePath(Guid id) =>
+        Path.Combine(Path.GetTempPath(), $"wac-signed-install-{id:N}");
+
     internal static int SignedInstallationFixture(string token, string certificateHash)
     {
         if (!Guid.TryParseExact(token, "N", out var id) || id == Guid.Empty || certificateHash.Length != 64 ||
@@ -388,13 +393,12 @@ internal static class ReleaseTrust
         using var signer = RSA.Create(3072);
         var (manifest, signature) = SignFixture(signer, 1, digest);
         byte[] pin = KeyId(signer);
-        var root = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "wac-signed-install-" + Guid.NewGuid().ToString("N")));
+        var root = new DirectoryInfo(SignedFixturePath(id));
         if (root.Exists) throw new IOException("Signed installation fixture already exists");
         var acl = new System.Security.AccessControl.DirectorySecurity();
         acl.SetSecurityDescriptorSddlForm(InstallationLocations.StorageSddl);
         root.Create(acl);
         string slot = Slot(1, digest);
-        const string transactionStorage = "transaction-storage";
         string product = Path.Combine(root.FullName, InstallationLocations.ProductDirectory);
         string install = Path.Combine(product, slot);
         InstallationReadiness.DirectoryChain OpenRoot()
@@ -406,8 +410,8 @@ internal static class ReleaseTrust
         try
         {
             using var fixtureRoot = DirectoryBoundary.Open(root.FullName);
-            using var storage = RelativeDirectory.OpenProtectedStorageDirectory(fixtureRoot, transactionStorage, provision: true);
-            using (var reopened = RelativeDirectory.OpenProtectedStorageDirectory(fixtureRoot, transactionStorage, provision: false))
+            using var storage = RelativeDirectory.OpenProtectedStorageDirectory(fixtureRoot, SignedFixtureStorage, provision: true);
+            using (var reopened = RelativeDirectory.OpenProtectedStorageDirectory(fixtureRoot, SignedFixtureStorage, provision: false))
             {
                 if (BoundaryFixture.InspectDirectory(storage) != BoundaryFixture.InspectDirectory(reopened))
                     throw new IOException("Reopened storage differs from provisioned directory");
@@ -426,31 +430,43 @@ internal static class ReleaseTrust
             if (BoundaryFixture.Inspect(installed.Executable.SafeFileHandle) !=
                 BoundaryFixture.Inspect(verified.Executable.SafeFileHandle))
                 throw new IOException("The launcher and protected release record selected different files");
-            var invocation = Guid.NewGuid();
-            var info = ProtectedInstallation.VerifiedStartInfo(verified);
-            info.ArgumentList.Add("--preview-pipe-fixture");
-            info.ArgumentList.Add(invocation.ToString("N"));
-            info.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            using var process = Process.Start(info) ?? throw new IOException("Signed installed preview did not start");
-            try
+            byte[] Exchange(byte[] request, string mode, string? fixtureToken = null)
             {
-                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-                var reply = OperationPipe.ExchangeVerifiedAsync(invocation, process.SafeHandle, verified,
-                    """{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}"""u8.ToArray(),
-                    deadline.Token).GetAwaiter().GetResult();
-                if (!process.WaitForExit(30000) || process.ExitCode != 0)
-                    throw new IOException("Signed installed preview did not complete");
-                using var response = JsonDocument.Parse(reply);
-                var result = response.RootElement;
-                if (result.GetProperty("Status").GetString() != "PreviewOnly" || result.GetProperty("WriteAllowed").GetBoolean() ||
-                    result.GetProperty("Rows").GetArrayLength() != 1 ||
-                    result.GetProperty("Rows")[0].GetProperty("PolicyId").GetString() != "NotepadAI")
-                    throw new InvalidDataException("Invalid response from the signed installed preview");
+                var invocation = Guid.NewGuid();
+                var info = ProtectedInstallation.VerifiedStartInfo(verified);
+                info.ArgumentList.Add(mode);
+                if (fixtureToken is not null)
+                {
+                    info.ArgumentList.Add(fixtureToken);
+                    info.Environment["TEMP"] = Path.GetTempPath();
+                }
+                info.ArgumentList.Add(invocation.ToString("N"));
+                info.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                using var process = Process.Start(info) ?? throw new IOException("Signed installed helper did not start");
+                try
+                {
+                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                    var reply = OperationPipe.ExchangeVerifiedAsync(invocation, process.SafeHandle, verified, request,
+                        deadline.Token).GetAwaiter().GetResult();
+                    if (!process.WaitForExit(30000) || process.ExitCode != 0)
+                        throw new IOException("Signed installed helper did not complete");
+                    return reply;
+                }
+                finally
+                {
+                    if (!process.HasExited) { process.Kill(); process.WaitForExit(); }
+                }
             }
-            finally
-            {
-                if (!process.HasExited) { process.Kill(); process.WaitForExit(); }
-            }
+            using var response = JsonDocument.Parse(Exchange(
+                """{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}"""u8.ToArray(), "--preview-pipe-fixture"));
+            var result = response.RootElement;
+            if (result.GetProperty("Status").GetString() != "PreviewOnly" || result.GetProperty("WriteAllowed").GetBoolean() ||
+                result.GetProperty("Rows").GetArrayLength() != 1 ||
+                result.GetProperty("Rows")[0].GetProperty("PolicyId").GetString() != "NotepadAI")
+                throw new InvalidDataException("Invalid response from the signed installed preview");
+#if !CONSUMER_PREVIEW
+            BatchExecution.SignedOperationFixture(id, request => Exchange(request, "--signed-operation-fixture", token));
+#endif
         }
         finally
         {
@@ -460,9 +476,11 @@ internal static class ReleaseTrust
                 Directory.Delete(install);
             }
             if (Directory.Exists(product)) Directory.Delete(product);
-            string storagePath = Path.Combine(root.FullName, transactionStorage);
+            string storagePath = Path.Combine(root.FullName, SignedFixtureStorage);
             if (Directory.Exists(storagePath))
             {
+                foreach (var journal in new DirectoryInfo(storagePath).EnumerateFiles("journal-*.bin"))
+                    journal.Delete();
                 File.Delete(Path.Combine(storagePath, slot + ".bin"));
                 File.Delete(Path.Combine(storagePath, ProtectedStorage.TransactionLockFile));
                 File.Delete(Path.Combine(storagePath, ProtectedStorage.TransactionKeyFile));

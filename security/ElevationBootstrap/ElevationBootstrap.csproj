@@ -7,6 +7,6 @@
     <Product>Windows AI Control Development</Product>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../SecurityContract/SecurityContract.csproj" />
+    <ProjectReference Include="../SecurityContract/SecurityContract.csproj" AdditionalProperties="OutputType=Library" />
   </ItemGroup>
 </Project>

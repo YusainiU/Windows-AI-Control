@@ -177,14 +177,24 @@ internal static class DevelopmentOperations
         using var worker = Open(approval, WorkerSequence);
         Guid invocation = Guid.NewGuid();
         var start = ProtectedInstallation.VerifiedStartInfo(bootstrap);
+        start.RedirectStandardError = true;
         start.ArgumentList.Add("--verify-pipe");
         start.ArgumentList.Add(invocation.ToString("N"));
         start.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
         using var process = Process.Start(start) ?? throw new IOException("The protected native bootstrap did not start");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var response = OperationPipe.ExchangeThroughBootstrapAsync(invocation, process.SafeHandle, bootstrap, worker,
-            """{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}"""u8.ToArray(), deadline.Token)
-            .GetAwaiter().GetResult();
+        var errors = process.StandardError.ReadToEndAsync();
+        byte[] response;
+        try
+        {
+            response = OperationPipe.ExchangeThroughBootstrapAsync(invocation, process.SafeHandle, bootstrap, worker,
+                """{"Schema":1,"Action":"Preview","PolicyIds":["NotepadAI"]}"""u8.ToArray(), deadline.Token)
+                .GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (process.HasExited && errors.Wait(TimeSpan.FromSeconds(1)))
+        {
+            throw new IOException($"The protected bootstrap exited with code {process.ExitCode}: {errors.Result.Trim()}", ex);
+        }
         using var result = JsonDocument.Parse(response);
         if (!process.WaitForExit(10000) || process.ExitCode != 0 ||
             result.RootElement.GetProperty("Status").GetString() != "PreviewOnly" ||

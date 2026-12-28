@@ -24,6 +24,8 @@ For future signing, use a GitHub-hosted release build from the exact reviewed so
 
 The development workflow retains its unsigned installer, checksum and build metadata as a short-lived GitHub Actions artifact for build-origin review. The existing beta.3 release uses its original accepted files. [Workflow definition](../.github/workflows/security-contract.yml)
 
+The installer stage of run `52363150821` uploaded artifact `18078676469` for commit `4e1ff235687bfc75c7b6ee8c9acef9ec1fcf5f57`. The downloaded unsigned EXE matched its metadata and checksum file with SHA-256 `653cc4d5571e6e9f67d6ae881eb2f80aecec821f62ce30d62a5154a57928cc08`. The later bootstrap build in that run failed. This evidence covers installer build origin only. [Hosted run](https://github.com/YusainiU/Windows-AI-Control/actions/runs/52363150821)
+
 The repository owner, GitHub account [YusainiU](https://github.com/YusainiU), is the proposed signing approver and project administrator. The owner should confirm their own contributor and reviewer roles and identify any other authorised maintainers using their actual accounts. A reviewed change must cover the build definition and dependencies as well as source. Require the owner or another expressly designated maintainer to approve each signing request after checking the exact source revision, automated results, artifact inventory and release scope. Retain GitHub and SignPath records. Do not self-certify an additional reviewer or approver.
 
 ## Owner review before submission

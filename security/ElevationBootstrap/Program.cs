@@ -6,6 +6,10 @@ internal static class Program
     private static int Main(string[] args)
     {
         try { return DevelopmentOperations.StartFromNativeBootstrap(args); }
-        catch (Exception) { return 3; }
+        catch (Exception ex)
+        {
+            if (args.Length > 0 && args[0] == "--verify-pipe") Console.Error.WriteLine(ex.Message);
+            return 3;
+        }
     }
 }

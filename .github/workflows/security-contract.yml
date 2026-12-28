@@ -101,7 +101,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'Signed installation fixture failed' }
             Import-Module ./modules/NativeOperationResults.psm1 -Force
             $views = @($output | Where-Object { $_.StartsWith('WAC-FIXTURE-RESULT ') } | ForEach-Object {
-              ConvertTo-ControlNativeResult -Result ($_.Substring('WAC-FIXTURE-RESULT '.Length) | ConvertFrom-Json)
+              $exchange = $_.Substring('WAC-FIXTURE-RESULT '.Length) | ConvertFrom-Json
+              ConvertTo-ControlNativeResult -Result $exchange.Response -Request $exchange.Request
             })
             if ($views.Count -ne 5 -or !$views[1].TransactionId -or $views[1].TransactionId -ne $views[2].TransactionId -or
                 $views[3].Rows[3].Category -ne 'Review' -or $views[3].Rows[3].Status -ne 'Conflict') {

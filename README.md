@@ -6,41 +6,18 @@ A free, open-source Windows 11 application for inspecting AI and privacy setting
 
 > **Consumer beta.** Audit your settings, preview proposed restrictions, and review reports and manual policy guidance. Apply and Rollback are unavailable.
 
-## Download and install — step by step
+## Download and install
 
-For the EXE installer, when published, follow the [simple EXE installation guide](docs/consumer-installation-guide.md). Until then, the ZIP instructions below apply to beta.1 if available.
-
-### 1. Download
-Visit the [official download page](https://github.com/YusainiU/Windows-AI-Control/releases). Find v0.1.0-beta.1 and download **Windows-AI-Control-v0.1.0-beta.1.zip** under Assets. Do not choose Source code. If the ZIP is not listed, the release is not yet available; do not download unofficial copies.
-
-### 2. Find the download
-Open File Explorer (the folder icon on your taskbar), select Downloads, and find the ZIP file.
-
-### 3. Extract the files
-Right-click the ZIP, select **Extract All**, then **Extract**. Open the extracted folder and the Windows-AI-Control-v0.1.0-beta.1 folder inside it, if present. Keep the extracted folder for future maintenance.
-
-### 4. Open setup
-Double-click **Setup.cmd** (Windows may show it as Setup). Use your normal Windows account, not Run as administrator. The installer is unsigned; if Windows blocks it, do not disable security protections or bypass warnings blindly. See [installation help](docs/beta-installation-faq.md) or ask for help.
-
-### 5. Install
-Click **Install**, then **Yes** to confirm. Wait for the status box to report Installed. If an error appears, stop and seek help.
-
-### 6. Create shortcuts
-Click **Create shortcuts**. This creates desktop and Start menu shortcuts.
-
-### 7. Open the app
-Click **Launch**, or use the Windows AI Control shortcut. You can close setup once the application opens.
+Download **Windows-AI-Control-Setup.exe**, its SHA-256 checksum and the build metadata from the experimental beta.3 pre-release. Verify the checksum and open Setup as your normal Windows user. The installer is unsigned. If Windows warns about or blocks it, stop and keep Windows security protections enabled. [Beta.3 pre-release](https://github.com/YusainiU/Windows-AI-Control/releases/tag/v0.1.0-beta.3) · [Installation guide](docs/consumer-installation-guide.md)
 
 ## Your first scan
-Open Policies and click **Audit all**. Review the results when the scan finishes. Matching settings do not necessarily mean Windows enforces them. Select individual policies and preview proposed changes. Auditing and previewing do not change Windows policies.
+Open Windows AI Control from Start and select **Scan my computer**. Review the results when the scan finishes. Use **Policies → Preview changes** to see proposed settings. A matching registry value alone does not establish effective Windows enforcement.
 
 ## Update or uninstall
-For an update, close the app, disable scheduled monitoring if enabled, download and extract the new release into a separate folder, open Setup.cmd and click Update. Confirm and wait for success before launching.
-To uninstall, close the app, open Setup.cmd from a separate extracted release folder, click Uninstall and confirm. Reports, backups and Windows policy values are retained.
+To upgrade, close the app, disable scheduled monitoring if enabled, and run the verified installer. Choose **Yes** at the update prompt. To uninstall, close the app, then open **Settings → Apps → Installed apps → Windows AI Control → Uninstall**. [Installation guide](docs/consumer-installation-guide.md)
 
 ## Help and further reading
-- [Installation troubleshooting](docs/beta-installation-faq.md)
-- [Release notes and limitations](docs/release-notes-v0.1.0-beta.1.md)
+- [Release notes and limitations](docs/release-notes-v0.1.0-beta.3.md)
 - [Report a problem](https://github.com/YusainiU/Windows-AI-Control/issues) — remove personal information and credentials before sharing reports.
 - [Technical and developer reference](docs/technical-reference.md) — command-line examples, policy catalogue and development notes.
 

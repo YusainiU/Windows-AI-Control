@@ -1,8 +1,8 @@
 # Changelog
 
-## v0.1.0-beta.3 — consumer beta review candidate
+## v0.1.0-beta.3 — experimental read-only pre-release
 
-Offline Audit, Preview, reports and manual policy guidance. The per-user installer builds from an exact commit and produces SHA-256 and signing-status metadata. Packaged native commands are limited to preview. Policy and recovery mutations and privileged helper deployment are disabled. The review build is unsigned.
+Offline Audit, Preview, reports and manual policy guidance. The unsigned per-user installer is published with its SHA-256 checksum and build metadata. Packaged native commands are limited to preview. Actual Apply, Rollback and privileged helper deployment are disabled. The owner reported 15/15 standard-user upgrade checks passed. [Beta.3 pre-release](https://github.com/YusainiU/Windows-AI-Control/releases/tag/v0.1.0-beta.3)
 
 ## v0.1.0-beta.2 — development candidate, unpublished
 

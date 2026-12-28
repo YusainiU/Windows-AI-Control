@@ -205,7 +205,12 @@ internal static class BatchExecution
                 throw new InvalidDataException("Missing signed operation result");
             if (result.Action != action || result.Status != status)
                 throw new InvalidDataException($"Unexpected signed operation result for {action}: {result.Status}");
-            Console.WriteLine("WAC-FIXTURE-RESULT " + System.Text.Encoding.UTF8.GetString(response));
+            using var requestDocument = JsonDocument.Parse(request);
+            using var responseDocument = JsonDocument.Parse(response);
+            Console.WriteLine("WAC-FIXTURE-RESULT " + JsonSerializer.Serialize(new
+            {
+                Request = requestDocument.RootElement, Response = responseDocument.RootElement
+            }));
             return result;
         }
         byte[] statusRequest = """{"Schema":1,"Action":"RecoveryStatus"}"""u8.ToArray();

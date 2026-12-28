@@ -266,7 +266,11 @@ $timer.Add_Tick({
 $window.Add_Closing({param($sender,$eventArgs) if($script:worker){$eventArgs.Cancel=$true}})
 
 function Invoke-DesktopEngine {
- param([string]$Action,[string]$ProfileName='Recommended',[string[]]$Ids=@(),[string]$File,[switch]$Preview,[switch]$Reuse)
+ param(
+  [ValidateSet('Audit','Check','PreviewPolicy','ProtectionStatus','ListRestorePoints','Backup','Restore','OpenSystemRestore','EnableMonitoring','DisableMonitoring')]
+  [string]$Action,[string]$ProfileName='Recommended',[string[]]$Ids=@(),[string]$File
+ )
+ if($Action -eq 'Restore' -and !$File){throw 'Select a backup to preview.'}
  # Encode a fixed command with quoted literal arguments; never interpolate executable user input.
  $quote={param([string]$v) "'"+$v.Replace("'","''")+"'"}
  $reportRoot=$null
@@ -276,9 +280,7 @@ function Invoke-DesktopEngine {
  $command='& '+(& $quote $engine)+' -Action '+(& $quote $Action)+' -Profile '+(& $quote $ProfileName)
  if($reportRoot){$command+=' -OutputDirectory '+(& $quote $reportRoot)}
  if($Ids.Count){$command+=' -Feature @('+ (($Ids|ForEach-Object {& $quote $_}) -join ',')+')'}
- if($File){$parameter=if($Action -eq 'DeleteRestorePoint'){' -RestorePointRecord '}else{' -Backup '};$command+=$parameter+(& $quote $File)}
- if($Preview){$command+=' -WhatIf'}
- if($Reuse){$command+=' -ConfirmRollbackReuse'}
+ if($Action -eq 'Restore'){$command+=' -WhatIf -Backup '+(& $quote $File)}
  $exitFile=[IO.Path]::GetTempFileName()
  $exitLiteral=& $quote $exitFile
  $command='$ErrorActionPreference="Stop"; $ProgressPreference="SilentlyContinue"; try { '+$command+'; Set-Content -LiteralPath '+$exitLiteral+' -Value 0 -Encoding ASCII; exit 0 } catch { Set-Content -LiteralPath '+$exitLiteral+' -Value 1 -Encoding ASCII; Write-Error $_ -ErrorAction Continue; exit 1 }'
@@ -300,20 +302,14 @@ function Invoke-DesktopEngine {
  $timer.Start()
  }catch{Remove-Item -LiteralPath $out,$err,$exitFile -Force -ErrorAction SilentlyContinue;throw}
 }
-function Invoke-ProfileAction([string]$Action,[bool]$Preview){
+function Invoke-ProfileAction([ValidateSet('Check','PreviewPolicy')][string]$Action){
  $name=[string]$window.FindName('Profile').SelectedItem.Content
  $ids=@()
  if($name -eq 'Custom'){
  $ids=@($catalog|Where-Object {!$_.Review -and $script:customIds.ContainsKey($_.Id)}|ForEach-Object {$_.Id})
  if(!$ids.Count){throw 'Tick eligible policy checkboxes first.'}
  }
- if($Action -eq 'Apply'){
- $selected=@(Select-ControlPolicy -Policies $catalog -Profile $name -Feature $ids)
- if(!$Preview -and @($selected|Where-Object Id -in @('Recall','RecallSnapshots')).Count){throw 'Recall-related changes are disabled in this desktop preview. Choose another profile or Custom.'}
- if(!$Preview -and [Windows.MessageBox]::Show('Apply selected policies? A verified restore point is required.','Confirm changes','YesNo','Warning') -ne 'Yes'){return}
- }
- if($Action -eq 'Apply' -and $Preview){Invoke-DesktopEngine -Action PreviewPolicy -ProfileName $name -Ids $ids;return}
- Invoke-DesktopEngine -Action $Action -ProfileName $name -Ids $ids -Preview:$Preview
+ Invoke-DesktopEngine -Action $Action -ProfileName $name -Ids $ids
 }
 function Select-RecoveryFile([string]$Name){
  $dialog=New-Object Microsoft.Win32.OpenFileDialog
@@ -336,22 +332,12 @@ Update-AdvancedMode
 $window.FindName('HomePolicies').Add_Click({$window.FindName('AdvancedMode').IsChecked=$true;$window.FindName('Tabs').SelectedIndex=1})
 $window.FindName('HomeHealth').Add_Click({$window.FindName('AdvancedMode').IsChecked=$true;$window.FindName('Tabs').SelectedIndex=5})
 $window.FindName('HomeReports').Add_Click({Invoke-UiSafe {if(!(Test-Path -LiteralPath $reports)){throw 'Run a scan first.'};Start-Process explorer.exe -ArgumentList ('"'+$reports+'"')}})
-$window.FindName('Check').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Check $false}})
-$window.FindName('Preview').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Apply $true}})
-$window.FindName('Apply').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Apply $false}})
+$window.FindName('Check').Add_Click({Invoke-UiSafe {Invoke-ProfileAction Check}})
+$window.FindName('Preview').Add_Click({Invoke-UiSafe {Invoke-ProfileAction PreviewPolicy}})
 $window.FindName('Protection').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action ProtectionStatus}})
 $window.FindName('ListPoints').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action ListRestorePoints}})
-$window.FindName('CreatePoint').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action NewRestorePoint}})
 $window.FindName('Backup').Add_Click({Invoke-UiSafe {Invoke-DesktopEngine -Action Backup}})
-$window.FindName('Restore').Add_Click({Invoke-UiSafe {$file=Select-RecoveryFile 'backup.json';if($file){Invoke-DesktopEngine -Action Restore -File $file -Preview}}})
-$window.FindName('ExecuteRestore').Add_Click({Invoke-UiSafe {
- $file=Select-RecoveryFile 'backup.json'
- if(!$file){return}
- $backup=Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
- if(@($backup.Policies|Where-Object {$_.Id -in @('Recall','RecallSnapshots') -or $_.Id -notin @($catalog|Where-Object {!$_.Review}|ForEach-Object {$_.Id})}).Count){throw 'This backup includes Recall, unknown or manual-review policies. GUI restoration is restricted.'}
- if([Windows.MessageBox]::Show('Restore the selected registry backup? If its original recovery point exists, reuse it instead of creating a fresh system snapshot. A new registry backup will still be saved.','Confirm rollback','YesNo','Warning') -ne 'Yes'){return}
- Invoke-DesktopEngine -Action Restore -File $file -Reuse
-}})
+$window.FindName('Restore').Add_Click({Invoke-UiSafe {$file=Select-RecoveryFile 'backup.json';if($file){Invoke-DesktopEngine -Action Restore -File $file}}})
 $window.FindName('SystemProtection').Add_Click({Invoke-UiSafe {Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\SystemPropertiesProtection.exe')}})
 $window.FindName('DeletePoint').IsEnabled=$false
 $window.FindName('Apply').IsEnabled=$false
@@ -451,8 +437,8 @@ $window.FindName('RunCompatibility').Add_Click({Invoke-UiSafe {
  $review=@($rows|Where-Object {$_.State -match 'review|blocked|unavailable'}).Count
  $window.FindName('CompatibilitySummary').Text="$($rows.Count) observations; $review require review or are unavailable. No settings changed."
 }})
-function Show-NativeOperationResult($result){
- $view=ConvertTo-ControlNativeResult -Result $result
+function Show-NativeOperationResult($result,$request){
+ $view=ConvertTo-ControlNativeResult -Result $result -Request $request
  $rows=@(foreach($row in $view.Rows){
   $policy=$catalog|Where-Object {$_.Id -ceq $row.PolicyId}|Select-Object -First 1
   [pscustomobject]@{
@@ -481,8 +467,9 @@ $window.FindName('NativePreview').Add_Click({Invoke-UiSafe {
  $ids=@($catalog|Where-Object {!$_.Review -and $script:customIds.ContainsKey($_.Id)}|ForEach-Object {$_.Id})
  $allowed=@('NotepadAI','PaintCreator','PaintCocreator','PaintGenerativeFill')
  if(!$ids.Count -or @($ids|Where-Object {$_ -cnotin $allowed}).Count){throw 'Select only Notepad AI or the three Paint AI policies.'}
- $result=& (Join-Path $PSScriptRoot 'scripts/Preview-NativeTransaction.ps1') -PolicyId $ids
- Show-NativeOperationResult $result
+ $request=New-ControlNativeRequest -Action Preview -PolicyId $ids
+ $result=& (Join-Path $PSScriptRoot 'scripts/Preview-NativeTransaction.ps1') -PolicyId $request.PolicyIds
+ Show-NativeOperationResult $result $request
 }})
 $nativeHelper=Join-Path $PSScriptRoot 'security\SecurityContract\bin\Release\net10.0-windows\SecurityContract.exe'
 $packagedNative=Join-Path $PSScriptRoot 'native-preview\SecurityContract.exe'

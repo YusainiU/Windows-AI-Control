@@ -1,5 +1,33 @@
+function New-ControlNativeRequest {
+ param(
+  [Parameter(Mandatory)][ValidateSet('Preview','Apply','Rollback','RecoveryStatus')][string]$Action,
+  [string[]]$PolicyId,[guid]$TransactionId
+ )
+ $request=[ordered]@{Schema=1;Action=$Action}
+ if($Action -cin @('Preview','Apply')){
+  $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  if(!$PolicyId.Count -or $PolicyId.Count -gt 4 -or $PSBoundParameters.ContainsKey('TransactionId')){
+   throw 'Select one to four policies.'
+  }
+  foreach($id in $PolicyId){
+   if($id -cnotin @('NotepadAI','PaintCreator','PaintCocreator','PaintGenerativeFill') -or !$seen.Add($id)){
+    throw 'Select distinct Notepad or Paint policies.'
+   }
+  }
+  $request.PolicyIds=@($PolicyId)
+ }elseif($Action -ceq 'Rollback'){
+  if($PSBoundParameters.ContainsKey('PolicyId') -or !$PSBoundParameters.ContainsKey('TransactionId') -or $TransactionId -eq [guid]::Empty){
+   throw 'Select the current protected transaction.'
+  }
+  $request.TransactionId=$TransactionId.ToString('D')
+ }elseif($Action -cne 'RecoveryStatus' -or $PSBoundParameters.ContainsKey('PolicyId') -or $PSBoundParameters.ContainsKey('TransactionId')){
+  throw 'Invalid recovery status request.'
+ }
+ [pscustomobject]$request
+}
+
 function ConvertTo-ControlNativeResult {
- param([Parameter(Mandatory)][psobject]$Result)
+ param([Parameter(Mandatory)][psobject]$Result,[psobject]$Request)
  if($Result.Schema -ne 1 -or @($Result.Rows).Count -gt 4){throw 'Invalid native operation result.'}
 
  $preview=$Result.Status -ceq 'PreviewOnly'
@@ -71,7 +99,23 @@ function ConvertTo-ControlNativeResult {
     ($Result.Status -ceq 'RolledBack' -and (!$rows.Count -or @($rows|Where-Object Status -cnotin @('Restored','NoChange','NotAttempted')).Count))){
   throw 'A success result contains an unfinished policy.'
  }
+ if($null -ne $Request){
+  $action=if($preview){'Preview'}else{$Result.Action}
+  if($Request.Schema -ne 1 -or $Request.Action -cne $action){throw 'The helper returned a different operation.'}
+  if($action -ceq 'Rollback' -and $transactionId -and $Request.TransactionId -cne $transactionId){
+   throw 'The helper returned a different transaction.'
+  }
+  if($Result.Status -cin @('Applied','RolledBack','RollbackAvailable','RecoveryRequired','Conflict') -and !$transactionId){
+   throw 'The helper returned a protected result without a transaction ID.'
+  }
+  if($action -ceq 'Preview' -or ($action -ceq 'Apply' -and $rows.Count)){
+   if($rows.Count -ne @($Request.PolicyIds).Count){throw 'The helper returned a different policy selection.'}
+   for($i=0;$i -lt $rows.Count;$i++){
+    if($rows[$i].PolicyId -cne $Request.PolicyIds[$i]){throw 'The helper returned a different policy selection.'}
+   }
+  }
+ }
  [pscustomobject]@{Title=$title;Summary=$summary;Rows=$rows;TransactionId=$transactionId}
 }
 
-Export-ModuleMember -Function ConvertTo-ControlNativeResult
+Export-ModuleMember -Function New-ControlNativeRequest,ConvertTo-ControlNativeResult

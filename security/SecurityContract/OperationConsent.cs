@@ -55,6 +55,7 @@ internal sealed class OperationConsent
                 var point = hasChanges ? prerequisites.CreateRestorePoint(transaction) : null;
                 if (!plan.SequenceEqual(readPlan()))
                     throw new InvalidOperationException("The operation plan changed while checking recovery prerequisites");
+                if (point is not null) prerequisites.VerifyRestorePoint(point, transaction);
                 prerequisites.Reauthorize(initiator);
                 channel.RequireAuthorizedClient();
                 return execute(transaction, initiator, plan, point, sequence);

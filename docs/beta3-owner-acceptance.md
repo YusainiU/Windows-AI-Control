@@ -1,23 +1,23 @@
 # Beta.3 owner acceptance checklist
 
-This checklist is for the unsigned, unpublished Windows AI Control **0.1.0-beta.3** review installer. Leave Windows security controls enabled. If Windows warns about or blocks Setup, stop and record the message.
+This checklist is for the unsigned Windows AI Control **0.1.0-beta.3** installer. Leave Windows security controls enabled. If Windows warns about or blocks Setup, stop and record the message. [Published pre-release](https://github.com/YusainiU/Windows-AI-Control/releases/tag/v0.1.0-beta.3)
 
 On 28 December 2026, the owner reported **15/15 checks passed** for the beta.2-to-beta.3 upgrade. Sections 1 and 2 preserve the original procedure. The [testing status](TESTING-STATUS.md) records the reported results. Section 3 remains pending.
 
 ## 1. Verified preparation for the owner-operated upgrade
 
-The existing installation is **0.1.0-beta.2** at `C:\Users\ASUS\AppData\Local\Windows-AI-Control-App`. Its ownership marker, installed version file, and current-user Installed apps registration agree. No app monitoring task was found. The data folder is `%LOCALAPPDATA%\Windows-AI-Control`. A separate copy of its 147 files, including 138 report files and three registry backup records, was verified file by file in the `beta3-pre-upgrade-data-20261228-124956` folder under `Windows-AI-Control-Releases` in Documents.
+The pre-upgrade installation was **0.1.0-beta.2** under `%LOCALAPPDATA%\Windows-AI-Control-App`. Its ownership marker, installed version file, and current-user Installed apps registration agreed. No app monitoring task was found. The data folder is `%LOCALAPPDATA%\Windows-AI-Control`. A separate copy of its 147 files, including 138 report files and three registry backup records, was verified file by file.
 
 - [ ] Open File Explorer, paste the folder below into its address bar, and press Enter. Find `Windows-AI-Control-Setup.exe`, `Windows-AI-Control-Setup.sha256`, and `build-metadata.json`.
 
   ```text
-  C:\Users\ASUS\Documents\Windows-AI-Control-Releases\beta3-review-8b45f7144310
+  %USERPROFILE%\Documents\Windows-AI-Control-Releases\beta3-review-8b45f7144310
   ```
 
 - [ ] Open PowerShell from Start as your normal user. Paste the command below. Compare the full value in the **Hash** column with the expected value and with the first value in the `.sha256` file. If any differ, stop.
 
   ```powershell
-  Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Users\ASUS\Documents\Windows-AI-Control-Releases\beta3-review-8b45f7144310\Windows-AI-Control-Setup.exe'
+  Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $env:USERPROFILE 'Documents\Windows-AI-Control-Releases\beta3-review-8b45f7144310\Windows-AI-Control-Setup.exe')
   ```
 
   Expected SHA-256 is `53f7b3d08969aff539b1d46a2f21e129d87f4f669f848cca1561ca71ae46c25e`.
@@ -51,6 +51,6 @@ Record each check as **Pass**, **Fail**, or **Pending**, along with the edition,
 - The project's existing GitHub Actions Windows jobs provide disposable automated checks for exact-commit builds, maintenance ordering and protected fixtures. The x64 hosted image used by the project is a server image. Its results leave Windows 11 desktop and same-user UAC acceptance open. [GitHub-hosted runner documentation](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 - Windows Sandbox is included with eligible editions and can cover some desktop checks if it is already available. Windows Home does not support it, and current Sandbox images lack some inbox apps. The handover records the owner's PC as Home Single Language. [Windows Sandbox editions](https://learn.microsoft.com/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-overview) · [Sandbox limitations](https://learn.microsoft.com/en-us/windows/security/application-security/application-isolation/windows-sandbox/windows-sandbox-install/)
 - Microsoft offers a 90-day Windows 11 Enterprise evaluation. It is a possible guest OS if a compatible local hypervisor, hardware capacity, and applicable terms are verified. It would only establish Enterprise behavior. A local VM is not currently available, and this checklist calls for no changes to the host. [Microsoft Evaluation Center](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-11-enterprise)
-- A trusted volunteer with an already available disposable Windows 11 x64 desktop could do the checklist if the owner separately approves private sharing of the exact artifact. Keep the interactive checks pending until an environment is available. Paid resources are unnecessary for the ongoing implementation and automated fixture work.
+- A trusted volunteer with an already available disposable Windows 11 x64 desktop can use the public artifact. Keep the interactive checks pending until an environment is available.
 
 All actual policy mutations, forced interruption of a privileged helper, and privileged recovery acceptance belong in a disposable environment and are outside this beta checklist.

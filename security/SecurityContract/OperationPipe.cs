@@ -10,6 +10,8 @@ internal sealed class OperationPipe : IDisposable
 {
     private const int MaxMessageBytes = 8192;
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(20);
+    // Confirmation, restore-point creation and revalidation can all precede the reply.
+    private static readonly TimeSpan ReplyTimeout = TimeSpan.FromMinutes(4);
     private readonly NamedPipeServerStream server;
     private readonly OperationConsent.Caller initiator;
     private readonly uint initiatingPid;
@@ -57,7 +59,12 @@ internal sealed class OperationPipe : IDisposable
     private static OperationPipe Create(Guid invocation, uint pid, OperationConsent.Caller caller, bool requireLimited = false)
     {
         var process = WindowsCaller.OpenInitiatingProcess(pid);
-        try { return new OperationPipe(invocation, pid, caller, process, requireLimited); }
+        try
+        {
+            if (requireLimited && WindowsCaller.ReadInitiatingProcess(process, requireLimited: true) != caller)
+                throw new UnauthorizedAccessException("The initiating process does not have the helper's linked UAC logon");
+            return new OperationPipe(invocation, pid, caller, process, requireLimited);
+        }
         catch { process.Dispose(); throw; }
     }
 
@@ -183,7 +190,7 @@ internal sealed class OperationPipe : IDisposable
             client.ReadMode = PipeTransmissionMode.Message;
             await client.WriteAsync(request, connect.Token).ConfigureAwait(false);
             using var reply = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            reply.CancelAfter(TimeSpan.FromMinutes(2));
+            reply.CancelAfter(ReplyTimeout);
             return await ReadMessageAsync(client, reply.Token).ConfigureAwait(false);
         }
         finally { if (retained) launchedHelper.DangerousRelease(); }

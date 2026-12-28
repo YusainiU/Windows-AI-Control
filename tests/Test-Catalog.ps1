@@ -109,7 +109,7 @@ Write-Host 'Desktop interface XML checks passed'
 
 if(!$gui.Contains('-NonInteractive') -or !$gui.Contains('RedirectStandardOutput')){throw 'Integrated engine output missing'}
 
-if(!$gui.Contains('-ConfirmRollbackReuse') -or !$gui.Contains('SystemPropertiesProtection.exe')){throw 'GUI recovery controls missing'}
+if(!$gui.Contains('-WhatIf -Backup') -or !$gui.Contains('SystemPropertiesProtection.exe')){throw 'GUI recovery controls missing'}
 
 $version=(Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
 if($version -notmatch '^\d+\.\d+\.\d+-beta\.\d+$'){throw 'Invalid beta version'}

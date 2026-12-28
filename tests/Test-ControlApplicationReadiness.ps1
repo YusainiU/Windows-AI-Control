@@ -30,4 +30,24 @@ $result.TransactionId=$null
 $rejected=$false
 try { $null=ConvertTo-ControlNativeResult $result } catch { $rejected=$true }
 if(!$rejected){throw 'Recovery status without a transaction ID was accepted'}
+
+$applyRequest=New-ControlNativeRequest -Action Apply -PolicyId NotepadAI,PaintCreator
+$result='{"Schema":1,"Action":"Apply","Status":"Applied","TransactionId":"8d46b66a-7fb9-4a2c-8acb-947391eec8fa","Rows":[{"PolicyId":"NotepadAI","Status":"Applied"},{"PolicyId":"PaintCreator","Status":"NoChange"}]}' | ConvertFrom-Json
+$null=ConvertTo-ControlNativeResult -Result $result -Request $applyRequest
+$result.Rows[1].PolicyId='PaintCocreator'
+$rejected=$false
+try { $null=ConvertTo-ControlNativeResult -Result $result -Request $applyRequest } catch { $rejected=$true }
+if(!$rejected){throw 'An Apply response for different policies was accepted'}
+
+$rollbackRequest=New-ControlNativeRequest -Action Rollback -TransactionId 'c07a7b62-827a-48dd-8d97-ae1825e27e8f'
+$result='{"Schema":1,"Action":"Rollback","Status":"RolledBack","TransactionId":"8d46b66a-7fb9-4a2c-8acb-947391eec8fa","Rows":[{"PolicyId":"PaintCreator","Status":"Restored"}]}' | ConvertFrom-Json
+$rejected=$false
+try { $null=ConvertTo-ControlNativeResult -Result $result -Request $rollbackRequest } catch { $rejected=$true }
+if(!$rejected){throw 'A Rollback response for a different transaction was accepted'}
+
+$gui=Get-Content -LiteralPath (Join-Path $PSScriptRoot '../Windows-AI-Control-GUI.ps1') -Raw
+if($gui -match 'Invoke-ProfileAction Apply|Invoke-DesktopEngine -Action (?:Apply|NewRestorePoint|DeleteRestorePoint)|-ConfirmRollbackReuse' -or
+   $gui -notmatch [regex]::Escape("' -WhatIf -Backup '")){
+ throw 'The desktop exposes a legacy mutation path or lost backup preview.'
+}
 Write-Host 'Native operation result presentation checks passed'

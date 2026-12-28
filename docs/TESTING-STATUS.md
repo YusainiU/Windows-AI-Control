@@ -4,6 +4,8 @@
 
 Both hosted workflows passed for beta.3 installer source `8b45f7144310686849f284aeefca028de719f066`. The beta.3 regression suite covers staging, interrupted maintenance and rejection of installed mutation commands. The exact unsigned installer, checksums and review instructions are recorded in the [beta.3 release notes](release-notes-v0.1.0-beta.3.md).
 
+The published `v0.1.0-beta.3` tag points directly to that source commit. All three public assets were downloaded over HTTPS and matched the accepted installer, original checksum file and build metadata by SHA-256. [Beta.3 pre-release](https://github.com/YusainiU/Windows-AI-Control/releases/tag/v0.1.0-beta.3)
+
 On 28 December 2026, the owner reported **15/15 checks passed** for the standard-user **0.1.0-beta.2 → 0.1.0-beta.3** upgrade on their primary Windows PC. A separate pre-upgrade copy of all 147 application-data files had been verified.
 
 | Area | Owner-reported checks passed |
@@ -24,7 +26,7 @@ On 28 December 2026, both hosted workflows completed successfully for `8367bc7b0
 
 Both hosted workflows also passed for `6e8f0f39be6117d86040e5c5b146127c496d712a`. The Security contract log confirmed the pipe checks, protected staging, detached and protected release agreement, and abrupt rollback recovery. [PowerShell checks](https://github.com/YusainiU/Windows-AI-Control/actions/runs/52352982098) · [Security contract job](https://github.com/YusainiU/Windows-AI-Control/actions/runs/52352982077/job/161925171880)
 
-The signed installed-helper test now sends Apply, recovery discovery and Rollback through the same coordinator used by the production helper. It checks all four isolated HKCU mappings, preservation of an independently substituted non-DWORD value, protected recovery discovery, and rendering of the actual helper replies by the desktop result formatter. The fixture uses a signed runner-only binary, a shared caller token, simulated confirmation and synthetic restore-point evidence. Production deployment, a genuine linked UAC token, WPF operation dispatch, Windows restore-point behavior and effective enforcement require separate acceptance.
+Both workflows passed for `590524f895d9a388f111c9e131bbe68340ef06fb`. The signed installed-helper test sent Apply, recovery discovery and Rollback through the shared coordinator. It checked all four isolated HKCU mappings, preservation of an independently substituted non-DWORD value, protected recovery discovery and rendering of the helper replies by the desktop formatter. Abrupt rollback recovery passed. The fixture uses a signed runner-only binary, a shared caller token, simulated confirmation and synthetic restore-point evidence. Production deployment, a genuine linked UAC token, WPF operation dispatch, Windows restore-point behavior and effective enforcement require separate acceptance. [PowerShell checks](https://github.com/YusainiU/Windows-AI-Control/actions/runs/52354016530) · [Security contract job](https://github.com/YusainiU/Windows-AI-Control/actions/runs/52354016676/job/161928687418)
 
 ## Existing evidence
 - Earlier local PowerShell full regression passed: parser, catalogue, report cleanup, ADMX, essential services, compatibility baseline, consumer installer, application plan/readiness, transaction/journal/batch/persistent batch simulations. Verify current tests/Run-Tests.ps1 list.
